@@ -1,6 +1,21 @@
 # Tembr
 
-Tembr is a macOS menu bar app for calls between people who speak different languages.
+[![Release](https://img.shields.io/github/v/release/emahmudov/tembrvoice?include_prereleases&label=release&color=E8602F)](https://github.com/emahmudov/tembrvoice/releases)
+[![Downloads](https://img.shields.io/github/downloads/emahmudov/tembrvoice/total?color=E8602F)](https://github.com/emahmudov/tembrvoice/releases)
+[![License](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
+![macOS 14.4+](https://img.shields.io/badge/macOS-14.4%2B-black?logo=apple)
+![Swift](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
+![Languages](https://img.shields.io/badge/languages-77-0E8FA6)
+[![Last commit](https://img.shields.io/github/last-commit/emahmudov/tembrvoice)](https://github.com/emahmudov/tembrvoice/commits/main)
+
+Speak your own language in any call. Tembr is a macOS menu bar app for calls between people who speak different languages.
+
+<p align="center">
+  <img src="docs/images/subtitles.png" alt="The subtitle bar: Russian speech above, its Turkish translation below" width="760">
+</p>
+<p align="center">
+  <img src="docs/images/panel.png" alt="The menu bar panel: English to Hindi, with Google listening for subtitles" width="340">
+</p>
 
 Status: beta (0.1.0). Download the app from the Releases page; the beta is not notarized yet, so macOS asks you to allow it once in System Settings › Privacy & Security.
 

@@ -3,9 +3,21 @@ import Foundation
 // MARK: - Languages
 
 struct Lang: Equatable {
-    let name: String
+    let native: String
     let locale: String
     let code: String
+
+    init(name: String, locale: String, code: String) {
+        native = name
+        self.locale = locale
+        self.code = code
+    }
+
+    var name: String {
+        code.contains("-") && !code.hasPrefix("zh")
+            ? Locale(identifier: "en").localizedString(forIdentifier: code) ?? TranslationService.englishName(code)
+            : TranslationService.englishName(code)
+    }
 }
 
 let sourceLanguages: [Lang] = [

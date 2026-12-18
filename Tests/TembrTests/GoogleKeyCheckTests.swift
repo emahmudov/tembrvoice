@@ -50,9 +50,9 @@ import Testing
         #expect(Languages.defaultTarget(speaking: "tr") != "tr")
     }
 
-    @Test func menuTitlesShowTheNativeAndEnglishNames() {
+    @Test func menuTitlesShowEnglishNames() {
         let turkish = speakLanguages.first { $0.code == "tr" }!
-        #expect(turkish.menuTitle == "Türkçe — Turkish")
+        #expect(turkish.menuTitle == "Turkish")
         let english = speakLanguages.first { $0.code == "en" }!
         #expect(english.menuTitle == "English")
     }

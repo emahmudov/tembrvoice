@@ -481,10 +481,9 @@ struct SoundTest: View {
         HStack(alignment: .top, spacing: 22) {
             BigKey(key: model.settings.talkKey, pressed: false)
             VStack(alignment: .leading, spacing: 10) {
-                (Text("Hold \(TalkKeyName.long(model.settings.talkKey)), say a sentence in \(model.settings.speakFromLang.name), then let go.")
-                 + (Self.example(model.settings.speakFromLang.code).map {
-                     Text(" For example: ") + Text("“\($0)”").fontWeight(.semibold).foregroundColor(Tone.youText)
-                 } ?? Text("")))
+                (Text("Hold \(TalkKeyName.long(model.settings.talkKey)) and say something like ")
+                 + Text("“Hello, can you hear me well?”").fontWeight(.semibold).foregroundColor(Tone.youText)
+                 + Text(model.settings.speakFromLang.code == "en" ? ", then let go." : " in \(model.settings.speakFromLang.name), then let go."))
                     .font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 440, alignment: .leading)
                 Label("Or hold here to speak", systemImage: "mic")
                     .font(.system(size: 12.5))
@@ -552,22 +551,4 @@ struct SoundTest: View {
         return String(format: "They heard the first words %.1f seconds after you let go.", v)
     }
 
-    static func example(_ code: String) -> String? {
-        switch code {
-        case "az": "Salam, məni yaxşı eşidirsiniz?"
-        case "ru": "Здравствуйте, вы меня хорошо слышите?"
-        case "tr": "Merhaba, beni iyi duyabiliyor musunuz?"
-        case "uk": "Добрий день, ви мене добре чуєте?"
-        case "kk": "Сәлеметсіз бе, мені жақсы естіп тұрсыз ба?"
-        case "uz": "Salom, meni yaxshi eshityapsizmi?"
-        case "ka": "გამარჯობა, კარგად მესმით?"
-        case "hi": "नमस्ते, क्या आप मुझे ठीक से सुन पा रहे हैं?"
-        case "es": "Hola, ¿me oyen bien?"
-        case "de": "Hallo, können Sie mich gut hören?"
-        case "fr": "Bonjour, vous m'entendez bien ?"
-        case "ar": "مرحبًا، هل تسمعونني جيدًا؟"
-        case "en": "Hello, can you hear me well?"
-        default: nil
-        }
-    }
 }

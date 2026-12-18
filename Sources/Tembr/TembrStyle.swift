@@ -243,12 +243,8 @@ struct BigKey: View {
 // MARK: - Languages
 
 extension Lang {
-    var englishName: String {
-        code.contains("-") && !code.hasPrefix("zh")
-            ? Locale(identifier: "en").localizedString(forIdentifier: code) ?? TranslationService.englishName(code)
-            : TranslationService.englishName(code)
-    }
-    var menuTitle: String { englishName.caseInsensitiveCompare(name) == .orderedSame ? name : "\(name) — \(englishName)" }
+    var englishName: String { name }
+    var menuTitle: String { name }
 }
 
 enum Languages {

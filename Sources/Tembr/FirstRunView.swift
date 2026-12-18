@@ -208,7 +208,7 @@ struct FirstRunView: View {
                 Text("Waiting for permission…").font(.system(size: 12.5)).foregroundStyle(.secondary)
             }
             .padding(.top, 14)
-            Text("Rather not allow this? Pick a key combination such as ⌃ Space instead. It needs no permission.")
+            Text("Rather not allow this? Pick a key combination such as ⌃ ⇧ Space instead. It needs no permission.")
                 .font(.system(size: 12.5)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 18)

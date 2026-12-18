@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 // MARK: - Meaning colours
@@ -184,8 +185,22 @@ extension BrandImage {
 // MARK: - Keys
 
 enum TalkKeyName {
-    static func short(_ key: Shortcut) -> String { key.isRightOption ? "right ⌥" : key.display }
-    static func long(_ key: Shortcut) -> String { key.isRightOption ? "the right ⌥ key" : key.display }
+    static func short(_ key: Shortcut) -> String {
+        guard key.isSolo else { return key.display }
+        return key.display.prefix(1).lowercased() + key.display.dropFirst()
+    }
+
+    static func long(_ key: Shortcut) -> String { key.isSolo ? "the \(short(key)) key" : key.display }
+
+    static func cap(_ key: Shortcut) -> (symbol: String, word: String) {
+        guard key.isSolo else { return (key.display, "") }
+        switch key.keyCode {
+        case kVK_Option, kVK_RightOption: return ("⌥", "option")
+        case kVK_Command, kVK_RightCommand: return ("⌘", "command")
+        case kVK_Control, kVK_RightControl: return ("⌃", "control")
+        default: return ("🌐", "fn")
+        }
+    }
 }
 
 struct KeyHint: View {
@@ -202,15 +217,18 @@ struct KeyHint: View {
 }
 
 struct BigKey: View {
+    let key: Shortcut
     let pressed: Bool
     var body: some View {
+        let cap = TalkKeyName.cap(key)
         VStack(alignment: .trailing, spacing: 0) {
-            Text("⌥").font(.system(size: 16))
+            Text(cap.symbol).font(.system(size: key.isSolo ? 16 : 13, weight: key.isSolo ? .regular : .medium))
             Spacer(minLength: 0)
-            Text("option").font(.system(size: 10.5, weight: .medium))
+            Text(cap.word).font(.system(size: 10.5, weight: .medium))
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .frame(width: 64, height: 58, alignment: .trailing)
+        .frame(minWidth: 64, minHeight: 58, maxHeight: 58, alignment: .trailing)
+        .fixedSize(horizontal: true, vertical: false)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlColor)))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(pressed ? Tone.you : Color(nsColor: .separatorColor),
                                                                 lineWidth: pressed ? 1.5 : 1))
@@ -218,7 +236,7 @@ struct BigKey: View {
         .offset(y: pressed ? 2 : 0)
         .animation(.easeOut(duration: 0.12), value: pressed)
         .accessibilityElement()
-        .accessibilityLabel(pressed ? "Right Option key, held" : "Right Option key")
+        .accessibilityLabel(pressed ? "\(key.display), held" : key.display)
     }
 }
 

@@ -188,7 +188,7 @@ struct FirstRunView: View {
 
     private var testPart: TestPart {
         if model.micStatus != .authorized { return .mic }
-        if settings.talkKey.isRightOption && !RightOptionKey.allowed { return .key }
+        if settings.talkKey.isSolo && !SoloKey.allowed { return .key }
         return .test
     }
 
@@ -200,14 +200,19 @@ struct FirstRunView: View {
                            text: model.micStatus == .denied ? "It is turned off. Turn on Tembr under Privacy & Security, Microphone."
                                                             : "macOS will ask you to allow it.")
         case .key:
-            title("Let Tembr notice the right ⌥ key", "macOS calls this Input Monitoring. Turn on Tembr in the list that opens, then come back. This window continues by itself.")
+            title("Let Tembr notice \(TalkKeyName.long(settings.talkKey))", "macOS calls this Input Monitoring. Turn on Tembr in the list that opens, then come back. This window continues by itself.")
             permissionCard(icon: "keyboard", name: "Input Monitoring",
-                           text: "Tembr only checks whether the right ⌥ key is held. It never reads what you type.")
+                           text: "Tembr only checks whether \(TalkKeyName.long(settings.talkKey)) is held. It never reads what you type.")
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Waiting for permission…").font(.system(size: 12.5)).foregroundStyle(.secondary)
             }
             .padding(.top, 14)
+            Text("Rather not allow this? Pick a key combination such as ⌃ Space instead. It needs no permission.")
+                .font(.system(size: 12.5)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 18)
+            TalkKeyRow(model: model).padding(.top, 6)
         case .test:
             if testDone || skippedTest {
                 Text(testPassed ? "It works. This is what they will hear." : skippedTest && tester.result == nil ? "One last step" : "Try it with one sentence")
@@ -459,7 +464,7 @@ struct SoundTest: View {
             case .ready, .talking:
                 if held {
                     HStack(spacing: 22) {
-                        BigKey(pressed: true)
+                        BigKey(key: model.settings.talkKey, pressed: true)
                         live(.listening, "Listening…", "Let go when you finish the sentence.")
                     }
                 } else {
@@ -474,7 +479,7 @@ struct SoundTest: View {
 
     private var ready: some View {
         HStack(alignment: .top, spacing: 22) {
-            BigKey(pressed: false)
+            BigKey(key: model.settings.talkKey, pressed: false)
             VStack(alignment: .leading, spacing: 10) {
                 (Text("Hold \(TalkKeyName.long(model.settings.talkKey)), say a sentence in \(model.settings.speakFromLang.name), then let go.")
                  + (Self.example(model.settings.speakFromLang.code).map {
@@ -496,6 +501,7 @@ struct SoundTest: View {
                     Button("Play a sample sentence") { tester.cancel(); tester.start(.sample) }.buttonStyle(.link)
                 }
                 .font(.system(size: 12.5))
+                TalkKeyRow(model: model).padding(.top, 8)
             }
         }
     }

@@ -12,7 +12,7 @@ enum InterpretIssue: Equatable {
         case .setup: "Finish setting up Tembr"
         case .noKey: "Add your Google key"
         case .micDenied: "Tembr can't use your microphone"
-        case .keyPermission: "The right ⌥ key needs permission"
+        case .keyPermission: "The talk key needs permission"
         case .noVirtualMic: "BlackHole 2ch isn't installed"
         case .callApp(let name, _, _): "\(name) can't hear Tembr"
         }

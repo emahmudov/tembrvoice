@@ -975,7 +975,6 @@
 "重新看" = "Show Again";
 
 /* Shortcuts */
-"右 ⌥" = "Right ⌥";
 "请包含 ⌃ 或 ⌘，否则会影响正常打字" = "Include ⌃ or ⌘, or it would get in the way of typing";
 
 /* SpeakEngine */

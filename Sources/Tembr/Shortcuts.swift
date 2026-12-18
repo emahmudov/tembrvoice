@@ -11,7 +11,18 @@ struct Shortcut: Equatable {
     static let defaultTalk = rightOption
     static let defaultToggle = Shortcut(keyCode: kVK_ANSI_S, modifiers: controlKey | optionKey)
 
+    static let modifierBits: [Int: UInt64] = [
+        kVK_Control: 0x01, kVK_Shift: 0x02, kVK_RightShift: 0x04, kVK_Command: 0x08, kVK_RightCommand: 0x10,
+        kVK_Option: 0x20, kVK_RightOption: 0x40, kVK_RightControl: 0x2000, kVK_Function: 0x80_0000,
+    ]
+    static let modifierMask: UInt64 = modifierBits.values.reduce(0, |)
+    static let soloNames: [Int: String] = [
+        kVK_RightOption: "Right ⌥", kVK_Option: "Left ⌥", kVK_RightCommand: "Right ⌘", kVK_Command: "Left ⌘",
+        kVK_RightControl: "Right ⌃", kVK_Control: "Left ⌃", kVK_Function: "fn",
+    ]
+
     var isRightOption: Bool { self == .rightOption }
+    var isSolo: Bool { modifiers == 0 && Shortcut.soloNames[keyCode] != nil }
 
     var stored: String { "\(keyCode):\(modifiers)" }
 
@@ -36,7 +47,7 @@ struct Shortcut: Equatable {
     }
 
     var keys: [String] {
-        if isRightOption { return [L("右 ⌥")] }
+        if isSolo, let name = Shortcut.soloNames[keyCode] { return [name] }
         var k: [String] = []
         if modifiers & controlKey != 0 { k.append("⌃") }
         if modifiers & optionKey != 0 { k.append("⌥") }
@@ -57,7 +68,7 @@ struct Shortcut: Equatable {
     private static let named: [Int: String] = [
         kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
         kVK_Escape: "esc", kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
-        kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟", kVK_RightOption: L("右 ⌥"),
+        kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟",
     ]
 
     private static let nameLock = NSLock()
@@ -65,7 +76,7 @@ struct Shortcut: Equatable {
 
     static func keyName(_ code: Int) -> String {
         if let f = functionKeys[code] { return f }
-        if let n = named[code] { return n }
+        if let n = named[code] ?? soloNames[code] { return n }
         guard Thread.isMainThread else {
             nameLock.lock(); defer { nameLock.unlock() }
             return names[code] ?? "#\(code)"
@@ -92,7 +103,8 @@ struct Shortcut: Equatable {
     }
 
     var typingProblem: String? {
-        if isRightOption { return nil }
+        if isSolo || Shortcut.functionKeys[keyCode] != nil { return nil }
+        if modifiers == 0 && Shortcut.modifierBits[keyCode] != nil { return "⇧ is for capital letters. Pick another key." }
         if modifiers & (controlKey | cmdKey) == 0 { return L("请包含 ⌃ 或 ⌘，否则会影响正常打字") }
         return nil
     }
@@ -170,19 +182,27 @@ final class HotKey {
     }
 }
 
-// MARK: - Right ⌥ on its own
+// MARK: - One key held on its own
 
-final class RightOptionKey {
+final class SoloKey {
+    enum Change: Equatable { case down, up, cancel, none }
+
     var onDown: (() -> Void)?
     var onUp: (() -> Void)?
     var onCancel: (() -> Void)?
+    var keyCode = kVK_RightOption
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var active = false
 
-    private static let rightAlt: UInt64 = 0x40
-    private static let otherModifiers: UInt64 = 0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x20 | 0x2000
+    static func change(key: Int, code: Int, flags: UInt64, active: Bool) -> Change {
+        guard let bit = Shortcut.modifierBits[key] else { return .none }
+        guard code == key else { return active ? .cancel : .none }
+        if flags & bit == 0 { return active ? .up : .none }
+        if active || flags & (Shortcut.modifierMask & ~bit) != 0 { return .none }
+        return .down
+    }
 
     static var allowed: Bool { CGPreflightListenEventAccess() }
 
@@ -199,22 +219,22 @@ final class RightOptionKey {
     @discardableResult
     func start() -> Bool {
         if tap != nil { return true }
-        guard RightOptionKey.allowed else { return false }
+        guard SoloKey.allowed else { return false }
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
         let me = Unmanaged.passUnretained(self).toOpaque()
         guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
                                         eventsOfInterest: CGEventMask(mask), callback: { _, type, event, user in
-            if let user { Unmanaged<RightOptionKey>.fromOpaque(user).takeUnretainedValue().handle(type, event) }
+            if let user { Unmanaged<SoloKey>.fromOpaque(user).takeUnretainedValue().handle(type, event) }
             return Unmanaged.passUnretained(event)
         }, userInfo: me) else {
-            debugLog("right option: event tap not created")
+            debugLog("talk key: event tap not created")
             return false
         }
         tap = t
         source = CFMachPortCreateRunLoopSource(nil, t, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: t, enable: true)
-        debugLog("right option: listening")
+        debugLog("talk key: listening for \(Shortcut(keyCode: keyCode, modifiers: 0).display)")
         return true
     }
 
@@ -231,17 +251,12 @@ final class RightOptionKey {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
         case .flagsChanged:
-            let flags = event.flags.rawValue
-            let code = event.getIntegerValueField(.keyboardEventKeycode)
-            let isRight = code == Int64(kVK_RightOption)
-            if code == Int64(kVK_Option), flags & 0x20 != 0 { debugLog("right option: left ⌥ pressed, not the talk key") }
-            if isRight, flags & RightOptionKey.rightAlt != 0 {
-                if !active, flags & RightOptionKey.otherModifiers == 0 { active = true; onDown?() }
-            } else if isRight {
-                if active { active = false; onUp?() }
-            } else if active {
-                active = false
-                onCancel?()
+            let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
+            switch SoloKey.change(key: keyCode, code: code, flags: event.flags.rawValue, active: active) {
+            case .down: active = true; onDown?()
+            case .up: active = false; onUp?()
+            case .cancel: active = false; onCancel?()
+            case .none: break
             }
         case .keyDown:
             if active { active = false; onCancel?() }

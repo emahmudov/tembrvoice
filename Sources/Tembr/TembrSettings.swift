@@ -480,13 +480,14 @@ struct FlowRows: Layout {
 
 struct HoldKeyField: View {
     @ObservedObject var model: AppModel
+    var alignment: HorizontalAlignment = .trailing
     @State private var recording = false
     @State private var error: String?
     @State private var monitor: Any?
-    @State private var rightDown = false
+    @State private var solo: Int?
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: alignment, spacing: 4) {
             HStack(spacing: 8) {
                 if recording {
                     Text("Press a key…")
@@ -495,7 +496,7 @@ struct HoldKeyField: View {
                         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 1.5))
                     Button("Cancel") { stop() }
                 } else {
-                    KeyHint(text: model.settings.talkKey.isRightOption ? "⌥ Right Option" : model.settings.talkKey.display)
+                    KeyHint(text: model.settings.talkKey.display)
                     if !model.settings.talkKey.isRightOption {
                         Button("Use right ⌥") { error = model.setShortcut(.rightOption, for: .talk) }
                     }
@@ -504,6 +505,10 @@ struct HoldKeyField: View {
             }
             if let error {
                 Text(error).font(.system(size: 11.5)).foregroundStyle(Tone.alert)
+            } else if model.settings.talkKey == Shortcut(keyCode: kVK_Function, modifiers: 0) {
+                Text("If fn opens emoji or switches the input source, set “Press 🌐 key to” to “Do Nothing” in System Settings › Keyboard.")
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 360, alignment: .leading)
             }
         }
         .onDisappear { stop() }
@@ -513,7 +518,7 @@ struct HoldKeyField: View {
     private func start() {
         error = nil
         recording = true
-        rightDown = false
+        solo = nil
         model.suspendShortcuts(true)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { e in
             handle(e)
@@ -536,10 +541,13 @@ struct HoldKeyField: View {
             if e.keyCode == UInt16(kVK_Escape) && flags.isEmpty { stop(); return }
             commit(Shortcut(keyCode: e.keyCode, flags: flags))
         case .flagsChanged:
-            if e.keyCode == UInt16(kVK_RightOption) {
-                if e.modifierFlags.rawValue & 0x40 != 0 { rightDown = true } else if rightDown { commit(.rightOption) }
-            } else {
-                rightDown = false
+            let code = Int(e.keyCode)
+            guard let bit = Shortcut.modifierBits[code] else { solo = nil; return }
+            let raw = UInt64(e.modifierFlags.rawValue)
+            if raw & bit != 0 {
+                solo = raw & (Shortcut.modifierMask & ~bit) == 0 ? code : nil
+            } else if solo == code {
+                commit(Shortcut(keyCode: code, modifiers: 0))
             }
         default:
             break
@@ -549,6 +557,16 @@ struct HoldKeyField: View {
     private func commit(_ s: Shortcut) {
         error = model.setShortcut(s, for: .talk)
         stop()
+    }
+}
+
+struct TalkKeyRow: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("Talk key").font(.system(size: 12.5)).foregroundStyle(.secondary)
+            HoldKeyField(model: model, alignment: .leading)
+        }
     }
 }
 

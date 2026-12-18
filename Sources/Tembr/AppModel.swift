@@ -13,7 +13,7 @@ final class AppModel: ObservableObject {
     let store = SessionStore()
     let overlay = OverlayController()
     let talkCombo = HotKey(id: 1, shortcut: .defaultTalk)
-    let talkRight = RightOptionKey()
+    let talkSolo = SoloKey()
     let toggleKey = HotKey(id: 2, shortcut: .defaultToggle)
     lazy var listen = ListenEngine(settings: settings)
     let voiceMic = VoiceMic()
@@ -365,9 +365,9 @@ final class AppModel: ObservableObject {
         }
         talkCombo.onDown = began
         talkCombo.onUp = ended
-        talkRight.onDown = began
-        talkRight.onUp = ended
-        talkRight.onCancel = { [weak self] in
+        talkSolo.onDown = began
+        talkSolo.onUp = ended
+        talkSolo.onCancel = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.speak.pressCancelled() } }
         }
         overlay.onCollapsed = { [weak self] in
@@ -959,7 +959,7 @@ final class AppModel: ObservableObject {
             AVCaptureDevice.requestAccess(for: .audio) { granted in
                 if !granted { debugLog("microphone permission denied") }
             }
-            if settings.talkKey.isRightOption && !RightOptionKey.allowed { RightOptionKey.requestAccess() }
+            if settings.talkKey.isSolo && !SoloKey.allowed { SoloKey.requestAccess() }
             applyTalkKey()
             refreshOutputs()
             applySystemMic()
@@ -977,11 +977,12 @@ final class AppModel: ObservableObject {
 
     func applyTalkKey() {
         talkCombo.unregister()
-        talkRight.stop()
+        talkSolo.stop()
         var needsPermission = false
         if settings.speakEnabled && !shortcutsSuspended {
-            if settings.talkKey.isRightOption {
-                needsPermission = !talkRight.start()
+            if settings.talkKey.isSolo {
+                talkSolo.keyCode = settings.talkKey.keyCode
+                needsPermission = !talkSolo.start()
             } else {
                 talkCombo.register(settings.talkKey)
             }
@@ -991,7 +992,7 @@ final class AppModel: ObservableObject {
             permissionPoll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    if RightOptionKey.allowed || !self.settings.speakEnabled || !self.settings.talkKey.isRightOption {
+                    if SoloKey.allowed || !self.settings.speakEnabled || !self.settings.talkKey.isSolo {
                         self.permissionPoll?.invalidate()
                         self.permissionPoll = nil
                         self.applyTalkKey()
@@ -1006,8 +1007,8 @@ final class AppModel: ObservableObject {
     }
 
     func allowTalkKey() {
-        RightOptionKey.requestAccess()
-        RightOptionKey.openSystemSettings()
+        SoloKey.requestAccess()
+        SoloKey.openSystemSettings()
     }
 
     func suspendShortcuts(_ on: Bool) {
@@ -1017,13 +1018,13 @@ final class AppModel: ObservableObject {
     }
 
     func setShortcut(_ s: Shortcut, for role: ShortcutRole) -> String? {
-        if role == .toggle && s.isRightOption { return L("右 ⌥ 只能用于“按住说话”") }
+        if role == .toggle && s.isSolo { return L("右 ⌥ 只能用于“按住说话”") }
         if let p = s.typingProblem { return p }
         let other = role == .talk ? settings.toggleKey : settings.talkKey
         if s == other { return L("与另一个快捷键冲突") }
         if s.isSystemShortcut { return L("\(s.display) 是系统快捷键，换一个吧") }
         let current = role == .talk ? settings.talkKey : settings.toggleKey
-        if !s.isRightOption && s != current {
+        if !s.isSolo && s != current {
             let probe = HotKey(id: 9, shortcut: s)
             let free = probe.register()
             probe.unregister()
@@ -1032,7 +1033,7 @@ final class AppModel: ObservableObject {
         switch role {
         case .talk:
             settings.talkKey = s
-            if s.isRightOption && settings.speakEnabled && !RightOptionKey.allowed { RightOptionKey.requestAccess() }
+            if s.isSolo && settings.speakEnabled && !SoloKey.allowed { SoloKey.requestAccess() }
         case .toggle:
             settings.toggleKey = s
         }
@@ -1960,7 +1961,7 @@ final class AppModel: ObservableObject {
             let refusal = s.map { setShortcut($0, for: parts[0] == "talkKey" ? .talk : .toggle) } ?? "bad shortcut"
             debugLog("\(parts[0]) \(arg): \(refusal ?? "ok")")
         case "shortcuts":
-            debugLog("shortcuts talk=\(settings.talkKey.display) armed=\(talkRight.isRunning || talkCombo.isRegistered) needsPermission=\(talkNeedsPermission) inputMonitoring=\(RightOptionKey.allowed) toggle=\(settings.toggleKey.display) taken=\(toggleKeyTaken)")
+            debugLog("shortcuts talk=\(settings.talkKey.display) armed=\(talkSolo.isRunning || talkCombo.isRegistered) needsPermission=\(talkNeedsPermission) inputMonitoring=\(SoloKey.allowed) toggle=\(settings.toggleKey.display) taken=\(toggleKeyTaken)")
         case "aiKeyFile":
             if let k = try? String(contentsOfFile: arg, encoding: .utf8) { Task { await ling.setKey(k) } }
         case "aiCheck": Task { await ling.check() }

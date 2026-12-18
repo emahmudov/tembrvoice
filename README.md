@@ -11,10 +11,10 @@
 Speak your own language in any call. Tembr is a macOS menu bar app for calls between people who speak different languages.
 
 <p align="center">
-  <img src="docs/images/subtitles.png" alt="The subtitle bar: Russian speech above, its Turkish translation below" width="760">
+  <img src="docs/images/subtitles.png" alt="The subtitle bar showing the English translation of what the other side said" width="760">
 </p>
 <p align="center">
-  <img src="docs/images/panel.png" alt="The menu bar panel: English to Hindi, with Google listening for subtitles" width="340">
+  <img src="docs/images/panel.png" alt="The menu bar panel: English and Spanish, with Google listening for subtitles" width="340">
 </p>
 
 Status: beta (0.1.0). Download the app from the Releases page; the beta is not notarized yet, so macOS asks you to allow it once in System Settings › Privacy & Security.

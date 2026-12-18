@@ -771,6 +771,10 @@ final class SpeakEngine {
 
     private var plainPairs: Set<String> = []
 
+    nonisolated static func dropsHint(from: String, heard: String, said: String, voiced: Bool) -> Bool {
+        from != "az" && said.isEmpty && heard.count >= 12 && !voiced
+    }
+
     private func openInterpreter(auth: LiveAuth, to: String) {
         interpreter?.close()
         interpreter = LiveInterpreter(auth: auth, from: settings.speakFromLang, target: to, terms: knownWords?() ?? [],
@@ -842,9 +846,11 @@ final class SpeakEngine {
             debugLog("live: no voice came back, heard \(heard.count) chars")
         }
         contentLog("LIVE [\(t.from)→\(t.to)] \(heard) => \(said)")
-        if said.isEmpty, heard.count >= 12, t.firstVoice == nil {
+        if SpeakEngine.dropsHint(from: t.from, heard: heard, said: said, voiced: t.firstVoice != nil) {
             debugLog("live: heard but not translated, \(t.from)→\(t.to) goes on without the hint")
             plainPairs.insert(t.from + ">" + t.to)
+        } else if said.isEmpty, heard.count >= 12, t.firstVoice == nil {
+            debugLog("live: heard but not translated, \(t.from)→\(t.to) keeps its hint")
         }
         if let probe {
             self.probe = nil

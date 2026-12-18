@@ -5,6 +5,14 @@ import Testing
 @Suite struct LiveInterpreterTests {
     private let azerbaijani = speakLanguages.first { $0.code == "az" }!
 
+    @Test func azerbaijaniKeepsItsHintAfterAnUntranslatedPress() {
+        let heard = "Salam, məni yaxşı eşidirsiniz?"
+        #expect(!SpeakEngine.dropsHint(from: "az", heard: heard, said: "", voiced: false))
+        #expect(SpeakEngine.dropsHint(from: "es", heard: heard, said: "", voiced: false))
+        #expect(!SpeakEngine.dropsHint(from: "es", heard: heard, said: "Hello", voiced: true))
+        #expect(!SpeakEngine.dropsHint(from: "es", heard: "Hola", said: "", voiced: false))
+    }
+
     @Test func everyLanguagePairGoesThroughGoogle() {
         #expect(needsLiveInterpreter(from: "az", to: "en"))
         #expect(needsLiveInterpreter(from: "en", to: "ru"))

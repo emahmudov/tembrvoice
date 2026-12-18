@@ -1,0 +1,16 @@
+Sources/Tembr/AppModel.swift: warning: unnecessary check for 'macOS'; enclosing scope ensures guard will always be true
+Sources/Tembr/Diagnostics.swift: warning: 'appendInterpolation' is deprecated: Localized string interpolation produces an unlocalized, debug description for this type of value. Use String(describing:) to make this explicit and silence this warning or provide a different value that has built-in support or conforms to CustomLocalizedStringResourceConvertible.
+Sources/Tembr/DiagnosticsView.swift: warning: cannot use enum 'Publishers' in a property declaration member of a type not marked '@_implementationOnly'; 'Combine' was not imported by this file
+Sources/Tembr/DiagnosticsView.swift: warning: cannot use generic class 'Autoconnect' in a property declaration member of a type not marked '@_implementationOnly'; 'Combine' was not imported by this file
+Sources/Tembr/ListenPill.swift: warning: cannot use enum 'Publishers' in a property declaration member of a type not marked '@_implementationOnly'; 'Combine' was not imported by this file
+Sources/Tembr/ListenPill.swift: warning: cannot use generic class 'Autoconnect' in a property declaration member of a type not marked '@_implementationOnly'; 'Combine' was not imported by this file
+Sources/Tembr/LocalNetwork.swift: warning: concurrently-executed local function 'finish' must be marked as '@Sendable'; this is an error in the Swift 6 language mode
+Sources/Tembr/NotesViews.swift: warning: cannot use enum 'Publishers' in a property declaration member of a type not marked '@_implementationOnly'; 'Combine' was not imported by this file
+Sources/Tembr/NotesViews.swift: warning: cannot use generic class 'Autoconnect' in a property declaration member of a type not marked '@_implementationOnly'; 'Combine' was not imported by this file
+Sources/Tembr/SpeakEngine.swift: warning: add '@preconcurrency' to suppress 'Sendable'-related warnings from module 'AVFAudio'
+Sources/Tembr/SpeakEngine.swift: warning: capture of 'buf' with non-Sendable type 'AVAudioPCMBuffer' in a '@Sendable' closure
+Sources/Tembr/SpeakEngine.swift: warning: capture of 'conv' with non-Sendable type 'PCMConverter' in a '@Sendable' closure
+Sources/Tembr/SpeakEngine.swift: warning: capture of 's' with non-Sendable type '[AVAudioPCMBuffer]' in a '@Sendable' closure
+Sources/Tembr/SpeakEngine.swift: warning: consider using asynchronous alternative function
+Sources/Tembr/VirtualMic.swift: warning: 'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope
+tools/macos-vm/vm.sh: warning: Tilde does not expand in quotes. Use $HOME. [SC2088]

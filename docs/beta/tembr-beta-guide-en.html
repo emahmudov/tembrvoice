@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tembr beta: getting started</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#F6F6F8;--card:#FFFFFF;--text:#1D1D1F;--text2:#5E5E64;--line:rgba(0,0,0,.1);--you:#E8602F;--you-t:#C2410C;--them:#0E8FA6;--them-t:#0E7490;--key:#FFFFFF;--warn-bg:#FFF4EC}
+@media (prefers-color-scheme:dark){:root{--bg:#161618;--card:#222226;--text:#F2F2F7;--text2:#A6A6AD;--line:rgba(255,255,255,.12);--you:#FF8A5C;--you-t:#FF9D75;--them:#4FD8EE;--them-t:#6FE3F5;--key:#3A3A3F;--warn-bg:#2E241F}}
+html{-webkit-font-smoothing:antialiased}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--text);font-size:16px;line-height:1.55}
+main{max-width:760px;margin:0 auto;padding:48px 28px 80px}
+header{display:flex;gap:18px;align-items:center;margin-bottom:8px}
+header img{width:64px;height:64px;flex:none}
+h1{font-size:30px;line-height:1.15;font-weight:650;letter-spacing:-.015em}
+.sub{color:var(--text2);font-size:15px;margin-top:4px}
+.lede{font-size:17px;margin:22px 0 8px}
+.pair{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.dot.you{background:var(--you)}.dot.them{background:var(--them)}
+.cross{width:28px;height:2px;border-radius:1px;background:linear-gradient(90deg,var(--you),var(--them));display:inline-block}
+section{background:var(--card);border-radius:14px;box-shadow:0 0 0 .5px var(--line);padding:22px 24px;margin-top:22px}
+h2{font-size:20px;line-height:1.25;font-weight:650;display:flex;gap:12px;align-items:baseline;margin-bottom:10px}
+h2 .n{font-size:13px;font-weight:700;color:#fff;background:var(--you);border-radius:50%;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;flex:none;transform:translateY(-2px)}
+h3{font-size:16px;font-weight:650;margin:16px 0 4px}
+p{margin:8px 0}
+ul,ol{margin:8px 0 8px 22px}
+li{margin:5px 0}
+kbd{font-family:inherit;font-size:13px;font-weight:600;background:var(--key);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 7px;white-space:nowrap}
+.ui{font-weight:600}
+.bh{color:var(--them-t);font-weight:600}
+.note{color:var(--text2);font-size:14.5px}
+.warn{background:var(--warn-bg);border-radius:10px;padding:12px 14px;margin:12px 0}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:15px}
+td{padding:7px 8px;border-top:1px solid var(--line);vertical-align:top}
+td:first-child{width:34%;font-weight:600}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;background:var(--bg);padding:1px 5px;border-radius:5px}
+a{color:var(--them-t)}
+footer{color:var(--text2);font-size:13.5px;margin-top:28px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<header><img alt="Tembr" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPgo8dGl0bGU+VGVtYnIgaWNvbiBjb25jZXB0IDE6IENhcGl0YWwgVDwvdGl0bGU+CjxkZWZzPgo8Y2xpcFBhdGggaWQ9ImJvZHktY2xpcCI+PHBhdGggZD0iTTM4My40MSAxMDBMNjQwLjU5IDEwMEM3MjIuMTkgMTAwIDc2MyAxMDAgNzk5Ljc5IDExMi4xNEw4MDYuOTIgMTEzLjg5Qzg1NC44OCAxMzEuMzQgODkyLjY2IDE2OS4xMiA5MTAuMTEgMjE3LjA4TDkxMS44NiAyMjQuMjFDOTI0IDI2MSA5MjQgMzAxLjgxIDkyNCAzODMuNDFMOTI0IDY0MC41OUM5MjQgNzIyLjE5IDkyNCA3NjMgOTExLjg2IDc5OS43OUw5MTAuMTEgODA2LjkyQzg5Mi42NiA4NTQuODggODU0Ljg4IDg5Mi42NiA4MDYuOTIgOTEwLjExTDc5OS43OSA5MTEuODZDNzYzIDkyNCA3MjIuMTkgOTI0IDY0MC41OSA5MjRMMzgzLjQxIDkyNEMzMDEuODEgOTI0IDI2MSA5MjQgMjI0LjIxIDkxMS44NkwyMTcuMDggOTEwLjExQzE2OS4xMiA4OTIuNjYgMTMxLjM0IDg1NC44OCAxMTMuODkgODA2LjkyTDExMi4xNCA3OTkuNzlDMTAwIDc2MyAxMDAgNzIyLjE5IDEwMCA2NDAuNTlMMTAwIDM4My40MUMxMDAgMzAxLjgxIDEwMCAyNjEgMTEyLjE0IDIyNC4yMUwxMTMuODkgMjE3LjA4QzEzMS4zNCAxNjkuMTIgMTY5LjEyIDEzMS4zNCAyMTcuMDggMTEzLjg5TDIyNC4yMSAxMTIuMTRDMjYxIDEwMCAzMDEuODEgMTAwIDM4My40MSAxMDBaIi8+PC9jbGlwUGF0aD4KPGZpbHRlciBpZD0ic2hhZG93LXNvZnQiIHg9Ii0xNSUiIHk9Ii0xNSUiIHdpZHRoPSIxMzAlIiBoZWlnaHQ9IjEzMCUiPjxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjE0Ii8+PC9maWx0ZXI+CjxmaWx0ZXIgaWQ9InNoYWRvdy10aWdodCIgeD0iLTUlIiB5PSItNSUiIHdpZHRoPSIxMTAlIiBoZWlnaHQ9IjExMCUiPjxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjMiLz48L2ZpbHRlcj4KPGxpbmVhckdyYWRpZW50IGlkPSJyaW0iIHgxPSIwIiB5MT0iMTAwIiB4Mj0iMCIgeTI9IjkyNCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2ZmZiIgc3RvcC1vcGFjaXR5PSIwLjM0Ii8+PHN0b3Agb2Zmc2V0PSIwLjE4IiBzdG9wLWNvbG9yPSIjZmZmIiBzdG9wLW9wYWNpdHk9IjAuMDg1Ii8+PHN0b3Agb2Zmc2V0PSIwLjU1IiBzdG9wLWNvbG9yPSIjZmZmIiBzdG9wLW9wYWNpdHk9IjAiLz48c3RvcCBvZmZzZXQ9IjAuODIiIHN0b3AtY29sb3I9IiMwMDAiIHN0b3Atb3BhY2l0eT0iMCIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzAwMCIgc3RvcC1vcGFjaXR5PSIwLjAiLz48L2xpbmVhckdyYWRpZW50Pgo8bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCIgeTE9IjEwMCIgeDI9IjAiIHkyPSI5MjQiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMyMzJBNEQiLz48c3RvcCBvZmZzZXQ9IjAuNTUiIHN0b3AtY29sb3I9IiMxNTFBMzMiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwQjBFMUYiLz48L2xpbmVhckdyYWRpZW50Pgo8cmFkaWFsR3JhZGllbnQgaWQ9Imdsb3ciIGN4PSI1MTIiIGN5PSIzMzAiIHI9IjUwMCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzRBNUJDNCIgc3RvcC1vcGFjaXR5PSIwLjQiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM0QTVCQzQiIHN0b3Atb3BhY2l0eT0iMCIvPjwvcmFkaWFsR3JhZGllbnQ+CjxsaW5lYXJHcmFkaWVudCBpZD0iaW5rIiB4MT0iMjE4LjAiIHkxPSIwIiB4Mj0iODA2LjAiIHkyPSIwIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjRkY4QTVDIi8+PHN0b3Agb2Zmc2V0PSIwLjMiIHN0b3AtY29sb3I9IiNGRkIzQTEiLz48c3RvcCBvZmZzZXQ9IjAuNSIgc3RvcC1jb2xvcj0iI0ZGRjRGQiIvPjxzdG9wIG9mZnNldD0iMC43IiBzdG9wLWNvbG9yPSIjQThFQ0ZGIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNEZEOEVFIi8+PC9saW5lYXJHcmFkaWVudD4KPC9kZWZzPgo8cGF0aCBkPSJNMzgzLjQxIDEwMEw2NDAuNTkgMTAwQzcyMi4xOSAxMDAgNzYzIDEwMCA3OTkuNzkgMTEyLjE0TDgwNi45MiAxMTMuODlDODU0Ljg4IDEzMS4zNCA4OTIuNjYgMTY5LjEyIDkxMC4xMSAyMTcuMDhMOTExLjg2IDIyNC4yMUM5MjQgMjYxIDkyNCAzMDEuODEgOTI0IDM4My40MUw5MjQgNjQwLjU5QzkyNCA3MjIuMTkgOTI0IDc2MyA5MTEuODYgNzk5Ljc5TDkxMC4xMSA4MDYuOTJDODkyLjY2IDg1NC44OCA4NTQuODggODkyLjY2IDgwNi45MiA5MTAuMTFMNzk5Ljc5IDkxMS44NkM3NjMgOTI0IDcyMi4xOSA5MjQgNjQwLjU5IDkyNEwzODMuNDEgOTI0QzMwMS44MSA5MjQgMjYxIDkyNCAyMjQuMjEgOTExLjg2TDIxNy4wOCA5MTAuMTFDMTY5LjEyIDg5Mi42NiAxMzEuMzQgODU0Ljg4IDExMy44OSA4MDYuOTJMMTEyLjE0IDc5OS43OUMxMDAgNzYzIDEwMCA3MjIuMTkgMTAwIDY0MC41OUwxMDAgMzgzLjQxQzEwMCAzMDEuODEgMTAwIDI2MSAxMTIuMTQgMjI0LjIxTDExMy44OSAyMTcuMDhDMTMxLjM0IDE2OS4xMiAxNjkuMTIgMTMxLjM0IDIxNy4wOCAxMTMuODlMMjI0LjIxIDExMi4xNEMyNjEgMTAwIDMwMS44MSAxMDAgMzgzLjQxIDEwMFoiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDAgMTQpIiBmaWxsPSIjMDAwIiBmaWxsLW9wYWNpdHk9IjAuMjYiIGZpbHRlcj0idXJsKCNzaGFkb3ctc29mdCkiLz4KPHBhdGggZD0iTTM4My40MSAxMDBMNjQwLjU5IDEwMEM3MjIuMTkgMTAwIDc2MyAxMDAgNzk5Ljc5IDExMi4xNEw4MDYuOTIgMTEzLjg5Qzg1NC44OCAxMzEuMzQgODkyLjY2IDE2OS4xMiA5MTAuMTEgMjE3LjA4TDkxMS44NiAyMjQuMjFDOTI0IDI2MSA5MjQgMzAxLjgxIDkyNCAzODMuNDFMOTI0IDY0MC41OUM5MjQgNzIyLjE5IDkyNCA3NjMgOTExLjg2IDc5OS43OUw5MTAuMTEgODA2LjkyQzg5Mi42NiA4NTQuODggODU0Ljg4IDg5Mi42NiA4MDYuOTIgOTEwLjExTDc5OS43OSA5MTEuODZDNzYzIDkyNCA3MjIuMTkgOTI0IDY0MC41OSA5MjRMMzgzLjQxIDkyNEMzMDEuODEgOTI0IDI2MSA5MjQgMjI0LjIxIDkxMS44NkwyMTcuMDggOTEwLjExQzE2OS4xMiA4OTIuNjYgMTMxLjM0IDg1NC44OCAxMTMuODkgODA2LjkyTDExMi4xNCA3OTkuNzlDMTAwIDc2MyAxMDAgNzIyLjE5IDEwMCA2NDAuNTlMMTAwIDM4My40MUMxMDAgMzAxLjgxIDEwMCAyNjEgMTEyLjE0IDIyNC4yMUwxMTMuODkgMjE3LjA4QzEzMS4zNCAxNjkuMTIgMTY5LjEyIDEzMS4zNCAyMTcuMDggMTEzLjg5TDIyNC4yMSAxMTIuMTRDMjYxIDEwMCAzMDEuODEgMTAwIDM4My40MSAxMDBaIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIDMpIiBmaWxsPSIjMDAwIiBmaWxsLW9wYWNpdHk9IjAuMTYiIGZpbHRlcj0idXJsKCNzaGFkb3ctdGlnaHQpIi8+CjxnIGNsaXAtcGF0aD0idXJsKCNib2R5LWNsaXApIj4KPHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjEwMjQiIGhlaWdodD0iMTAyNCIgZmlsbD0idXJsKCNiZykiLz4KPHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjEwMjQiIGhlaWdodD0iMTAyNCIgZmlsbD0idXJsKCNnbG93KSIvPgo8ZyBmaWxsPSJ1cmwoI2luaykiPjxyZWN0IHg9IjIxOCIgeT0iMjc5IiB3aWR0aD0iNjAiIGhlaWdodD0iMTE4IiByeD0iMzAuMCIvPjxyZWN0IHg9IjMwNiIgeT0iMjM0LjE2IiB3aWR0aD0iNjAiIGhlaWdodD0iMjA3LjY4IiByeD0iMzAuMCIvPjxyZWN0IHg9IjM5NCIgeT0iMjYyLjQ4IiB3aWR0aD0iNjAiIGhlaWdodD0iMTUxLjA0IiByeD0iMzAuMCIvPjxyZWN0IHg9IjU3MCIgeT0iMjYyLjQ4IiB3aWR0aD0iNjAiIGhlaWdodD0iMTUxLjA0IiByeD0iMzAuMCIvPjxyZWN0IHg9IjY1OCIgeT0iMjM0LjE2IiB3aWR0aD0iNjAiIGhlaWdodD0iMjA3LjY4IiByeD0iMzAuMCIvPjxyZWN0IHg9Ijc0NiIgeT0iMjc5IiB3aWR0aD0iNjAiIGhlaWdodD0iMTE4IiByeD0iMzAuMCIvPjxyZWN0IHg9IjQ3OCIgeT0iMjUzLjA0IiB3aWR0aD0iNjgiIGhlaWdodD0iNTQ2Ljk2IiByeD0iMzQuMCIvPjwvZz4KPHBhdGggZD0iTTM4My40MSAxMDBMNjQwLjU5IDEwMEM3MjIuMTkgMTAwIDc2MyAxMDAgNzk5Ljc5IDExMi4xNEw4MDYuOTIgMTEzLjg5Qzg1NC44OCAxMzEuMzQgODkyLjY2IDE2OS4xMiA5MTAuMTEgMjE3LjA4TDkxMS44NiAyMjQuMjFDOTI0IDI2MSA5MjQgMzAxLjgxIDkyNCAzODMuNDFMOTI0IDY0MC41OUM5MjQgNzIyLjE5IDkyNCA3NjMgOTExLjg2IDc5OS43OUw5MTAuMTEgODA2LjkyQzg5Mi42NiA4NTQuODggODU0Ljg4IDg5Mi42NiA4MDYuOTIgOTEwLjExTDc5OS43OSA5MTEuODZDNzYzIDkyNCA3MjIuMTkgOTI0IDY0MC41OSA5MjRMMzgzLjQxIDkyNEMzMDEuODEgOTI0IDI2MSA5MjQgMjI0LjIxIDkxMS44NkwyMTcuMDggOTEwLjExQzE2OS4xMiA4OTIuNjYgMTMxLjM0IDg1NC44OCAxMTMuODkgODA2LjkyTDExMi4xNCA3OTkuNzlDMTAwIDc2MyAxMDAgNzIyLjE5IDEwMCA2NDAuNTlMMTAwIDM4My40MUMxMDAgMzAxLjgxIDEwMCAyNjEgMTEyLjE0IDIyNC4yMUwxMTMuODkgMjE3LjA4QzEzMS4zNCAxNjkuMTIgMTY5LjEyIDEzMS4zNCAyMTcuMDggMTEzLjg5TDIyNC4yMSAxMTIuMTRDMjYxIDEwMCAzMDEuODEgMTAwIDM4My40MSAxMDBaIiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjcmltKSIgc3Ryb2tlLXdpZHRoPSI1Ii8+CjwvZz4KPC9zdmc+Cg=="><div><h1>Tembr beta: getting started</h1><p class="sub">Version 0.1.0 for Mac, December 2026</p></div></header>
+<p class="lede">Thank you for trying Tembr. Tembr lets you speak your own language in any call: hold the right <kbd>⌥</kbd> key and speak, and the other side hears the translation in a voice like yours. It works between any two of 77 languages, for example <span class="pair"><span class="dot you"></span>Türkçe <span class="cross"></span><span class="dot them"></span>English</span> or <span class="pair"><span class="dot you"></span>English <span class="cross"></span><span class="dot them"></span>Русский</span>.</p>
+<p class="note">Setting it up takes about ten minutes. The beta uses your own Google key, so Google bills you directly, and on a free key it costs nothing.</p>
+
+<section>
+<h2><span class="n">1</span>What you need</h2>
+<ul>
+<li>A Mac with macOS 14.4 or later, with Apple silicon or Intel.</li>
+<li>A Google account, to create a key in Google AI Studio. In the European Economic Area, the United Kingdom and Switzerland, Google applies its paid terms to every key, so you may need to turn on billing.</li>
+<li>Headphones, so the other side's voice does not go back into your microphone.</li>
+<li>A country where Google offers this service. It is not available in Russia or Belarus.</li>
+</ul>
+</section>
+
+<section>
+<h2><span class="n">2</span>Install Tembr</h2>
+<ol>
+<li>Pick the file for your Mac. Open the Apple menu and choose About This Mac: if it says <span class="ui">Chip: Apple M…</span>, use <code>Tembr-0.1.0-macOS-AppleSilicon.dmg</code>; if it says <span class="ui">Processor: Intel</span>, use <code>Tembr-0.1.0-macOS-Intel.dmg</code>.</li>
+<li>Open the file and drag Tembr into Applications.</li>
+<li>Open Tembr from Applications. The first time, macOS stops it, because this beta is not yet notarized by Apple. Close that message.</li>
+<li>Open <span class="ui">System Settings</span>, go to <span class="ui">Privacy &amp; Security</span>, scroll down to <span class="ui">Security</span> and click <span class="ui">Open Anyway</span> next to the line about Tembr. Confirm with your password. You do this once for each beta version you download.</li>
+</ol>
+<p class="note">If macOS says Tembr is damaged or does not show <span class="ui">Open Anyway</span>, tell the person who invited you; do not change any security settings to get around it.</p>
+</section>
+
+<section>
+<h2><span class="n">3</span>Set it up in four steps</h2>
+<p>Tembr opens a window called <span class="ui">Set Up Tembr</span> and walks you through these steps.</p>
+<h3>Languages</h3>
+<p>Choose the language you speak and the language the other side should hear. You can change both any time from the Tembr icon in the menu bar.</p>
+<h3>Google key</h3>
+<p>Click <span class="ui">Open Google AI Studio</span>, sign in, click <span class="ui">Create API key</span>, copy the key and paste it into Tembr. Tembr checks it with Google right away and tells you if something is wrong.</p>
+<p class="warn"><b>Privacy.</b> On a free key, Google may use your audio to improve its products. On a key with billing turned on, it doesn't. For confidential calls, use a key with billing turned on.</p>
+<h3>Virtual microphone</h3>
+<p>Your call app needs a microphone it can hear the translation from. Tembr downloads and installs <span class="bh">BlackHole 2ch</span>, a free, open-source virtual microphone by Existential Audio. macOS asks for your password once, and the sound on your Mac stops for a second while it starts.</p>
+<h3>Sound test</h3>
+<p>Allow the microphone when macOS asks. Then allow <span class="ui">Input Monitoring</span>: System Settings opens, you turn on Tembr in the list and come back, and the window continues by itself. Tembr only checks whether the right <kbd>⌥</kbd> key is held; it never reads what you type. Hold the key, say one sentence, let go, and listen to exactly what the other side will hear.</p>
+</section>
+
+<section>
+<h2><span class="n">4</span>Use it in a call</h2>
+<ol>
+<li>In Zoom, Teams, Meet or any other call app, choose <span class="bh">BlackHole 2ch</span> as the microphone. In Zoom: click the arrow next to the microphone button, then choose BlackHole 2ch under <span class="ui">Select a microphone</span>.</li>
+<li>If the call app lets you, turn off automatic microphone volume and noise suppression. The translation sounds clearer.</li>
+<li>Hold the right <kbd>⌥</kbd> key while you speak and let go when you finish. The other side starts hearing the translation about two to three seconds after you start speaking.</li>
+</ol>
+<p class="warn"><b>Good to know.</b> While BlackHole 2ch is the call's microphone, the other side hears only Tembr: the translation while you hold the key, and silence the rest of the time. To speak without translation, switch the call app's microphone back to your usual one.</p>
+<h3>The Tembr icon in the menu bar</h3>
+<table>
+<tr><td>Bars standing still</td><td>Ready: hold the key to speak.</td></tr>
+<tr><td>Left side moving</td><td>Listening to you.</td></tr>
+<tr><td>Right side moving</td><td>The translation is playing into the call.</td></tr>
+<tr><td>Faint icon</td><td>Interpreting is off.</td></tr>
+<tr><td>Red dot</td><td>Something needs a fix. Click the icon: the panel says what is wrong and has a button that fixes it.</td></tr>
+</table>
+<h3>Subtitles, if you want them</h3>
+<p>Turn on <span class="ui">Subtitles</span> in the panel to read what the other side says, translated into your language while they speak. macOS asks you once to allow Tembr to record what your Mac plays.</p>
+<p>The first time, Tembr asks who should listen to the other side:</p>
+<ul>
+<li><span class="ui">Google</span> is the most accurate and knows all 77 languages. Everything your Mac plays, the call included, goes to Google with your key, so tell the other side before you turn subtitles on.</li>
+<li><span class="ui">This Mac</span> keeps everything on your Mac. It is less accurate, knows fewer languages, and needs Apple silicon and macOS 26 or later.</li>
+</ul>
+<p>To keep the text of your calls, click <span class="ui">Not saved</span> under Subtitles and choose a folder. Each call is then saved there as a text file with both sides and the translation. Make one folder per project and pick it before a call.</p>
+</section>
+
+<section>
+<h2><span class="n">5</span>Where your voice and words go</h2>
+<ul>
+<li>While you hold the key, your voice goes from your Mac straight to Google, with your own key. Nothing goes to Tembr; there is no Tembr server.</li>
+<li>With subtitles on and Google listening, everything your Mac plays goes straight to Google too, with the same key. With This Mac listening, neither the sound nor its text leaves your Mac.</li>
+<li>Tembr notices that a call has ended in Zoom, Microsoft Teams, Webex and a few other call apps and then turns subtitles off. After a call in a browser, FaceTime or another app, turn them off yourself.</li>
+<li>Tembr keeps nothing from a call unless you ask it to. When subtitles stop, it removes the call's text, unless you chose a folder to save transcripts in.</li>
+<li>Tembr does not record the sound of your calls. The setting <span class="ui">Record meeting audio</span> is off unless you turn it on.</li>
+<li>A technical log stays on your Mac in <code>~/Library/Logs/Tembr</code> and is not sent anywhere. If something goes wrong, <span class="ui">Help › Copy Diagnostic Report</span> copies a short summary you can send us.</li>
+</ul>
+</section>
+
+<section>
+<h2><span class="n">6</span>Tell us how it went</h2>
+<p>After a real call, please answer these questions in a few sentences and send them to the person who invited you:</p>
+<ol>
+<li>Did the wait for the translation get in the way of the conversation?</li>
+<li>Was the voice clear, and did it sound like you?</li>
+<li>What did the other side not understand?</li>
+<li>Which two languages did you use, and for about how many minutes did you speak?</li>
+<li>What was confusing while you set it up?</li>
+</ol>
+</section>
+
+<section>
+<h2><span class="n">7</span>Remove Tembr</h2>
+<p>Click the Tembr icon, choose <span class="ui">Quit Tembr</span>, and move Tembr from Applications to the Trash. BlackHole 2ch stays installed; to remove it as well, follow the instructions on <a href="https://github.com/ExistentialAudio/BlackHole">BlackHole's page</a>.</p>
+</section>
+<footer>Tembr 0.1.0 beta. Thank you for helping us make it better.</footer>
+
+</main>
+</body>
+</html>

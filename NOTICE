@@ -1,0 +1,11 @@
+Tembr
+Copyright 2026 The Tembr authors
+
+Tembr is a modified version of Cicada, Copyright © 2026 知了 Cicada,
+licensed under the Apache License, Version 2.0 (see LICENSE).
+The Tembr authors changed the files taken from Cicada, starting in December 2026.
+
+The voiceprint model in Resources/models/SpeakerEmbedding.mlpackage is the
+WeSpeaker ResNet34-LM model trained on VoxCeleb (https://github.com/wenet-e2e/wespeaker),
+licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+It was converted to Core ML with scripts/convert-voiceprint.py.

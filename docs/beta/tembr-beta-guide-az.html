@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tembr beta: başlamaq üçün bələdçi</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#F6F6F8;--card:#FFFFFF;--text:#1D1D1F;--text2:#5E5E64;--line:rgba(0,0,0,.1);--you:#E8602F;--you-t:#C2410C;--them:#0E8FA6;--them-t:#0E7490;--key:#FFFFFF;--warn-bg:#FFF4EC}
+@media (prefers-color-scheme:dark){:root{--bg:#161618;--card:#222226;--text:#F2F2F7;--text2:#A6A6AD;--line:rgba(255,255,255,.12);--you:#FF8A5C;--you-t:#FF9D75;--them:#4FD8EE;--them-t:#6FE3F5;--key:#3A3A3F;--warn-bg:#2E241F}}
+html{-webkit-font-smoothing:antialiased}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--text);font-size:16px;line-height:1.55}
+main{max-width:760px;margin:0 auto;padding:48px 28px 80px}
+header{display:flex;gap:18px;align-items:center;margin-bottom:8px}
+header img{width:64px;height:64px;flex:none}
+h1{font-size:30px;line-height:1.15;font-weight:650;letter-spacing:-.015em}
+.sub{color:var(--text2);font-size:15px;margin-top:4px}
+.lede{font-size:17px;margin:22px 0 8px}
+.pair{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.dot.you{background:var(--you)}.dot.them{background:var(--them)}
+.cross{width:28px;height:2px;border-radius:1px;background:linear-gradient(90deg,var(--you),var(--them));display:inline-block}
+section{background:var(--card);border-radius:14px;box-shadow:0 0 0 .5px var(--line);padding:22px 24px;margin-top:22px}
+h2{font-size:20px;line-height:1.25;font-weight:650;display:flex;gap:12px;align-items:baseline;margin-bottom:10px}
+h2 .n{font-size:13px;font-weight:700;color:#fff;background:var(--you);border-radius:50%;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;flex:none;transform:translateY(-2px)}
+h3{font-size:16px;font-weight:650;margin:16px 0 4px}
+p{margin:8px 0}
+ul,ol{margin:8px 0 8px 22px}
+li{margin:5px 0}
+kbd{font-family:inherit;font-size:13px;font-weight:600;background:var(--key);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 7px;white-space:nowrap}
+.ui{font-weight:600}
+.bh{color:var(--them-t);font-weight:600}
+.note{color:var(--text2);font-size:14.5px}
+.warn{background:var(--warn-bg);border-radius:10px;padding:12px 14px;margin:12px 0}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:15px}
+td{padding:7px 8px;border-top:1px solid var(--line);vertical-align:top}
+td:first-child{width:34%;font-weight:600}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;background:var(--bg);padding:1px 5px;border-radius:5px}
+a{color:var(--them-t)}
+footer{color:var(--text2);font-size:13.5px;margin-top:28px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<header><img alt="Tembr" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDI0IiBoZWlnaHQ9IjEwMjQiIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPgo8dGl0bGU+VGVtYnIgaWNvbiBjb25jZXB0IDE6IENhcGl0YWwgVDwvdGl0bGU+CjxkZWZzPgo8Y2xpcFBhdGggaWQ9ImJvZHktY2xpcCI+PHBhdGggZD0iTTM4My40MSAxMDBMNjQwLjU5IDEwMEM3MjIuMTkgMTAwIDc2MyAxMDAgNzk5Ljc5IDExMi4xNEw4MDYuOTIgMTEzLjg5Qzg1NC44OCAxMzEuMzQgODkyLjY2IDE2OS4xMiA5MTAuMTEgMjE3LjA4TDkxMS44NiAyMjQuMjFDOTI0IDI2MSA5MjQgMzAxLjgxIDkyNCAzODMuNDFMOTI0IDY0MC41OUM5MjQgNzIyLjE5IDkyNCA3NjMgOTExLjg2IDc5OS43OUw5MTAuMTEgODA2LjkyQzg5Mi42NiA4NTQuODggODU0Ljg4IDg5Mi42NiA4MDYuOTIgOTEwLjExTDc5OS43OSA5MTEuODZDNzYzIDkyNCA3MjIuMTkgOTI0IDY0MC41OSA5MjRMMzgzLjQxIDkyNEMzMDEuODEgOTI0IDI2MSA5MjQgMjI0LjIxIDkxMS44NkwyMTcuMDggOTEwLjExQzE2OS4xMiA4OTIuNjYgMTMxLjM0IDg1NC44OCAxMTMuODkgODA2LjkyTDExMi4xNCA3OTkuNzlDMTAwIDc2MyAxMDAgNzIyLjE5IDEwMCA2NDAuNTlMMTAwIDM4My40MUMxMDAgMzAxLjgxIDEwMCAyNjEgMTEyLjE0IDIyNC4yMUwxMTMuODkgMjE3LjA4QzEzMS4zNCAxNjkuMTIgMTY5LjEyIDEzMS4zNCAyMTcuMDggMTEzLjg5TDIyNC4yMSAxMTIuMTRDMjYxIDEwMCAzMDEuODEgMTAwIDM4My40MSAxMDBaIi8+PC9jbGlwUGF0aD4KPGZpbHRlciBpZD0ic2hhZG93LXNvZnQiIHg9Ii0xNSUiIHk9Ii0xNSUiIHdpZHRoPSIxMzAlIiBoZWlnaHQ9IjEzMCUiPjxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjE0Ii8+PC9maWx0ZXI+CjxmaWx0ZXIgaWQ9InNoYWRvdy10aWdodCIgeD0iLTUlIiB5PSItNSUiIHdpZHRoPSIxMTAlIiBoZWlnaHQ9IjExMCUiPjxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjMiLz48L2ZpbHRlcj4KPGxpbmVhckdyYWRpZW50IGlkPSJyaW0iIHgxPSIwIiB5MT0iMTAwIiB4Mj0iMCIgeTI9IjkyNCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2ZmZiIgc3RvcC1vcGFjaXR5PSIwLjM0Ii8+PHN0b3Agb2Zmc2V0PSIwLjE4IiBzdG9wLWNvbG9yPSIjZmZmIiBzdG9wLW9wYWNpdHk9IjAuMDg1Ii8+PHN0b3Agb2Zmc2V0PSIwLjU1IiBzdG9wLWNvbG9yPSIjZmZmIiBzdG9wLW9wYWNpdHk9IjAiLz48c3RvcCBvZmZzZXQ9IjAuODIiIHN0b3AtY29sb3I9IiMwMDAiIHN0b3Atb3BhY2l0eT0iMCIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzAwMCIgc3RvcC1vcGFjaXR5PSIwLjAiLz48L2xpbmVhckdyYWRpZW50Pgo8bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCIgeTE9IjEwMCIgeDI9IjAiIHkyPSI5MjQiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMyMzJBNEQiLz48c3RvcCBvZmZzZXQ9IjAuNTUiIHN0b3AtY29sb3I9IiMxNTFBMzMiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwQjBFMUYiLz48L2xpbmVhckdyYWRpZW50Pgo8cmFkaWFsR3JhZGllbnQgaWQ9Imdsb3ciIGN4PSI1MTIiIGN5PSIzMzAiIHI9IjUwMCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzRBNUJDNCIgc3RvcC1vcGFjaXR5PSIwLjQiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM0QTVCQzQiIHN0b3Atb3BhY2l0eT0iMCIvPjwvcmFkaWFsR3JhZGllbnQ+CjxsaW5lYXJHcmFkaWVudCBpZD0iaW5rIiB4MT0iMjE4LjAiIHkxPSIwIiB4Mj0iODA2LjAiIHkyPSIwIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjRkY4QTVDIi8+PHN0b3Agb2Zmc2V0PSIwLjMiIHN0b3AtY29sb3I9IiNGRkIzQTEiLz48c3RvcCBvZmZzZXQ9IjAuNSIgc3RvcC1jb2xvcj0iI0ZGRjRGQiIvPjxzdG9wIG9mZnNldD0iMC43IiBzdG9wLWNvbG9yPSIjQThFQ0ZGIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNEZEOEVFIi8+PC9saW5lYXJHcmFkaWVudD4KPC9kZWZzPgo8cGF0aCBkPSJNMzgzLjQxIDEwMEw2NDAuNTkgMTAwQzcyMi4xOSAxMDAgNzYzIDEwMCA3OTkuNzkgMTEyLjE0TDgwNi45MiAxMTMuODlDODU0Ljg4IDEzMS4zNCA4OTIuNjYgMTY5LjEyIDkxMC4xMSAyMTcuMDhMOTExLjg2IDIyNC4yMUM5MjQgMjYxIDkyNCAzMDEuODEgOTI0IDM4My40MUw5MjQgNjQwLjU5QzkyNCA3MjIuMTkgOTI0IDc2MyA5MTEuODYgNzk5Ljc5TDkxMC4xMSA4MDYuOTJDODkyLjY2IDg1NC44OCA4NTQuODggODkyLjY2IDgwNi45MiA5MTAuMTFMNzk5Ljc5IDkxMS44NkM3NjMgOTI0IDcyMi4xOSA5MjQgNjQwLjU5IDkyNEwzODMuNDEgOTI0QzMwMS44MSA5MjQgMjYxIDkyNCAyMjQuMjEgOTExLjg2TDIxNy4wOCA5MTAuMTFDMTY5LjEyIDg5Mi42NiAxMzEuMzQgODU0Ljg4IDExMy44OSA4MDYuOTJMMTEyLjE0IDc5OS43OUMxMDAgNzYzIDEwMCA3MjIuMTkgMTAwIDY0MC41OUwxMDAgMzgzLjQxQzEwMCAzMDEuODEgMTAwIDI2MSAxMTIuMTQgMjI0LjIxTDExMy44OSAyMTcuMDhDMTMxLjM0IDE2OS4xMiAxNjkuMTIgMTMxLjM0IDIxNy4wOCAxMTMuODlMMjI0LjIxIDExMi4xNEMyNjEgMTAwIDMwMS44MSAxMDAgMzgzLjQxIDEwMFoiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDAgMTQpIiBmaWxsPSIjMDAwIiBmaWxsLW9wYWNpdHk9IjAuMjYiIGZpbHRlcj0idXJsKCNzaGFkb3ctc29mdCkiLz4KPHBhdGggZD0iTTM4My40MSAxMDBMNjQwLjU5IDEwMEM3MjIuMTkgMTAwIDc2MyAxMDAgNzk5Ljc5IDExMi4xNEw4MDYuOTIgMTEzLjg5Qzg1NC44OCAxMzEuMzQgODkyLjY2IDE2OS4xMiA5MTAuMTEgMjE3LjA4TDkxMS44NiAyMjQuMjFDOTI0IDI2MSA5MjQgMzAxLjgxIDkyNCAzODMuNDFMOTI0IDY0MC41OUM5MjQgNzIyLjE5IDkyNCA3NjMgOTExLjg2IDc5OS43OUw5MTAuMTEgODA2LjkyQzg5Mi42NiA4NTQuODggODU0Ljg4IDg5Mi42NiA4MDYuOTIgOTEwLjExTDc5OS43OSA5MTEuODZDNzYzIDkyNCA3MjIuMTkgOTI0IDY0MC41OSA5MjRMMzgzLjQxIDkyNEMzMDEuODEgOTI0IDI2MSA5MjQgMjI0LjIxIDkxMS44NkwyMTcuMDggOTEwLjExQzE2OS4xMiA4OTIuNjYgMTMxLjM0IDg1NC44OCAxMTMuODkgODA2LjkyTDExMi4xNCA3OTkuNzlDMTAwIDc2MyAxMDAgNzIyLjE5IDEwMCA2NDAuNTlMMTAwIDM4My40MUMxMDAgMzAxLjgxIDEwMCAyNjEgMTEyLjE0IDIyNC4yMUwxMTMuODkgMjE3LjA4QzEzMS4zNCAxNjkuMTIgMTY5LjEyIDEzMS4zNCAyMTcuMDggMTEzLjg5TDIyNC4yMSAxMTIuMTRDMjYxIDEwMCAzMDEuODEgMTAwIDM4My40MSAxMDBaIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgwIDMpIiBmaWxsPSIjMDAwIiBmaWxsLW9wYWNpdHk9IjAuMTYiIGZpbHRlcj0idXJsKCNzaGFkb3ctdGlnaHQpIi8+CjxnIGNsaXAtcGF0aD0idXJsKCNib2R5LWNsaXApIj4KPHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjEwMjQiIGhlaWdodD0iMTAyNCIgZmlsbD0idXJsKCNiZykiLz4KPHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjEwMjQiIGhlaWdodD0iMTAyNCIgZmlsbD0idXJsKCNnbG93KSIvPgo8ZyBmaWxsPSJ1cmwoI2luaykiPjxyZWN0IHg9IjIxOCIgeT0iMjc5IiB3aWR0aD0iNjAiIGhlaWdodD0iMTE4IiByeD0iMzAuMCIvPjxyZWN0IHg9IjMwNiIgeT0iMjM0LjE2IiB3aWR0aD0iNjAiIGhlaWdodD0iMjA3LjY4IiByeD0iMzAuMCIvPjxyZWN0IHg9IjM5NCIgeT0iMjYyLjQ4IiB3aWR0aD0iNjAiIGhlaWdodD0iMTUxLjA0IiByeD0iMzAuMCIvPjxyZWN0IHg9IjU3MCIgeT0iMjYyLjQ4IiB3aWR0aD0iNjAiIGhlaWdodD0iMTUxLjA0IiByeD0iMzAuMCIvPjxyZWN0IHg9IjY1OCIgeT0iMjM0LjE2IiB3aWR0aD0iNjAiIGhlaWdodD0iMjA3LjY4IiByeD0iMzAuMCIvPjxyZWN0IHg9Ijc0NiIgeT0iMjc5IiB3aWR0aD0iNjAiIGhlaWdodD0iMTE4IiByeD0iMzAuMCIvPjxyZWN0IHg9IjQ3OCIgeT0iMjUzLjA0IiB3aWR0aD0iNjgiIGhlaWdodD0iNTQ2Ljk2IiByeD0iMzQuMCIvPjwvZz4KPHBhdGggZD0iTTM4My40MSAxMDBMNjQwLjU5IDEwMEM3MjIuMTkgMTAwIDc2MyAxMDAgNzk5Ljc5IDExMi4xNEw4MDYuOTIgMTEzLjg5Qzg1NC44OCAxMzEuMzQgODkyLjY2IDE2OS4xMiA5MTAuMTEgMjE3LjA4TDkxMS44NiAyMjQuMjFDOTI0IDI2MSA5MjQgMzAxLjgxIDkyNCAzODMuNDFMOTI0IDY0MC41OUM5MjQgNzIyLjE5IDkyNCA3NjMgOTExLjg2IDc5OS43OUw5MTAuMTEgODA2LjkyQzg5Mi42NiA4NTQuODggODU0Ljg4IDg5Mi42NiA4MDYuOTIgOTEwLjExTDc5OS43OSA5MTEuODZDNzYzIDkyNCA3MjIuMTkgOTI0IDY0MC41OSA5MjRMMzgzLjQxIDkyNEMzMDEuODEgOTI0IDI2MSA5MjQgMjI0LjIxIDkxMS44NkwyMTcuMDggOTEwLjExQzE2OS4xMiA4OTIuNjYgMTMxLjM0IDg1NC44OCAxMTMuODkgODA2LjkyTDExMi4xNCA3OTkuNzlDMTAwIDc2MyAxMDAgNzIyLjE5IDEwMCA2NDAuNTlMMTAwIDM4My40MUMxMDAgMzAxLjgxIDEwMCAyNjEgMTEyLjE0IDIyNC4yMUwxMTMuODkgMjE3LjA4QzEzMS4zNCAxNjkuMTIgMTY5LjEyIDEzMS4zNCAyMTcuMDggMTEzLjg5TDIyNC4yMSAxMTIuMTRDMjYxIDEwMCAzMDEuODEgMTAwIDM4My40MSAxMDBaIiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjcmltKSIgc3Ryb2tlLXdpZHRoPSI1Ii8+CjwvZz4KPC9zdmc+Cg=="><div><h1>Tembr beta: başlamaq üçün bələdçi</h1><p class="sub">Mac üçün 0.1.0 versiyası, dekabr 2026</p></div></header>
+<p class="lede">Tembr-i sınadığınız üçün təşəkkür edirik. Tembr istənilən zəngdə öz dilinizdə danışmağa imkan verir: sağ <kbd>⌥</kbd> düyməsini basılı saxlayıb danışırsınız, qarşı tərəf isə tərcüməni sizin səsinizə bənzəyən səslə eşidir. 77 dildən istənilən ikisi arasında işləyir, məsələn <span class="pair"><span class="dot you"></span>Türkçe <span class="cross"></span><span class="dot them"></span>English</span> və ya <span class="pair"><span class="dot you"></span>English <span class="cross"></span><span class="dot them"></span>Русский</span>.</p>
+<p class="note">Qurulması təxminən on dəqiqə çəkir. Beta sizin öz Google açarınızla işləyir: ödənişi Google birbaşa sizdən alır, pulsuz açarla isə heç nə ödəmirsiniz.</p>
+
+<section>
+<h2><span class="n">1</span>Nə lazımdır</h2>
+<ul>
+<li>macOS 14.4 və ya daha yeni versiya ilə işləyən Mac (Apple silicon və ya Intel prosessorlu).</li>
+<li>Google AI Studio-da açar yaratmaq üçün Google hesabı. Avropa İqtisadi Zonasında, Böyük Britaniyada və İsveçrədə Google hər açara ödənişli şərtlərini tətbiq edir, ona görə ödənişi (billing) açmalı ola bilərsiniz.</li>
+<li>Qulaqlıq, qarşı tərəfin səsi yenidən mikrofonunuza düşməsin deyə.</li>
+<li>Google-un bu xidməti göstərdiyi ölkə. Rusiyada və Belarusda işləmir.</li>
+</ul>
+</section>
+
+<section>
+<h2><span class="n">2</span>Tembr-i quraşdırın</h2>
+<ol>
+<li>Mac-inizə uyğun faylı seçin. Apple menyusunu açıb About This Mac-i seçin: orada <span class="ui">Chip: Apple M…</span> yazılıbsa, <code>Tembr-0.1.0-macOS-AppleSilicon.dmg</code> faylını, <span class="ui">Processor: Intel</span> yazılıbsa, <code>Tembr-0.1.0-macOS-Intel.dmg</code> faylını götürün.</li>
+<li>Faylı açın və Tembr-i Applications qovluğuna sürüşdürün.</li>
+<li>Tembr-i Applications-dan açın. İlk dəfə macOS onu dayandıracaq, çünki bu beta hələ Apple-ın yoxlamasından (notarization) keçməyib. Həmin mesajı bağlayın.</li>
+<li><span class="ui">System Settings</span>-i açın, <span class="ui">Privacy &amp; Security</span> bölməsinə keçin, aşağıda <span class="ui">Security</span> hissəsinə qədər sürüşdürün və Tembr haqqındakı sətrin yanında <span class="ui">Open Anyway</span>-ə klikləyin. Şifrənizlə təsdiqləyin. Bunu endirdiyiniz hər yeni beta versiyası üçün bir dəfə edirsiniz.</li>
+</ol>
+<p class="note">macOS Tembr-in zədələndiyini desə və ya <span class="ui">Open Anyway</span> görünməsə, sizi dəvət edən şəxsə yazın; bundan yan keçmək üçün təhlükəsizlik ayarlarını dəyişməyin.</p>
+</section>
+
+<section>
+<h2><span class="n">3</span>Dörd addımda qurun</h2>
+<p>Tembr <span class="ui">Set Up Tembr</span> adlı pəncərə açır və sizi bu addımlardan keçirir.</p>
+<h3>Dillər</h3>
+<p>Danışdığınız dili və qarşı tərəfin eşidəcəyi dili seçin. Hər ikisini istənilən vaxt menyu zolağındakı Tembr ikonundan dəyişə bilərsiniz.</p>
+<h3>Google açarı</h3>
+<p><span class="ui">Open Google AI Studio</span>-ya klikləyin, hesabınıza daxil olun, <span class="ui">Create API key</span>-ə klikləyin, açarı kopyalayıb Tembr-ə yapışdırın. Tembr onu dərhal Google ilə yoxlayır və nəsə səhv olsa, deyir.</p>
+<p class="warn"><b>Məxfilik.</b> Pulsuz açarda Google səsinizdən öz məhsullarını yaxşılaşdırmaq üçün istifadə edə bilər. Ödənişi açılmış açarda bunu etmir. Məxfi zənglər üçün ödənişi açılmış açardan istifadə edin.</p>
+<h3>Virtual mikrofon</h3>
+<p>Zəng tətbiqinizə tərcüməni eşidə biləcəyi bir mikrofon lazımdır. Tembr Existential Audio-nun pulsuz və açıq mənbəli virtual mikrofonu olan <span class="bh">BlackHole 2ch</span>-i yükləyib quraşdırır. macOS şifrənizi bir dəfə soruşur, BlackHole işə düşərkən Mac-də səs bir saniyəlik kəsilir.</p>
+<h3>Səs testi</h3>
+<p>macOS soruşanda mikrofona icazə verin. Sonra <span class="ui">Input Monitoring</span> icazəsini verin: System Settings açılır, siyahıda Tembr-i yandırıb geri qayıdırsınız və pəncərə özü davam edir. Tembr yalnız sağ <kbd>⌥</kbd> düyməsinin basılı olub-olmadığına baxır, yazdıqlarınızı oxumur. Düyməni basıb saxlayın, bir cümlə deyin, buraxın və qarşı tərəfin eşidəcəyini dinləyin.</p>
+</section>
+
+<section>
+<h2><span class="n">4</span>Zəngdə istifadə</h2>
+<ol>
+<li>Zoom, Teams, Meet və ya istənilən başqa zəng tətbiqində mikrofon olaraq <span class="bh">BlackHole 2ch</span>-i seçin. Zoom-da: mikrofon düyməsinin yanındakı oxa klikləyin, sonra <span class="ui">Select a microphone</span> altında BlackHole 2ch-i seçin.</li>
+<li>Zəng tətbiqi imkan verirsə, mikrofon səsinin avtomatik tənzimlənməsini və səs-küyün azaldılmasını söndürün. Tərcümə daha aydın səslənir.</li>
+<li>Danışarkən sağ <kbd>⌥</kbd> düyməsini basıb saxlayın, bitirəndə buraxın. Qarşı tərəf tərcüməni siz danışmağa başlayandan təxminən iki-üç saniyə sonra eşitməyə başlayır.</li>
+</ol>
+<p class="warn"><b>Bilmək yaxşıdır.</b> BlackHole 2ch zəngin mikrofonu olduğu müddətdə qarşı tərəf yalnız Tembr-i eşidir: düyməni saxlayanda tərcüməni, qalan vaxt isə səssizliyi. Tərcüməsiz danışmaq üçün zəng tətbiqinin mikrofonunu adi mikrofonunuza qaytarın.</p>
+<h3>Menyu zolağındakı Tembr ikonu</h3>
+<table>
+<tr><td>Zolaqlar hərəkətsizdir</td><td>Hazırdır: danışmaq üçün düyməni saxlayın.</td></tr>
+<tr><td>Sol tərəf tərpənir</td><td>Sizi dinləyir.</td></tr>
+<tr><td>Sağ tərəf tərpənir</td><td>Tərcümə zəngə gedir.</td></tr>
+<tr><td>İkon solğundur</td><td>Tərcümə sönülüdür.</td></tr>
+<tr><td>Qırmızı nöqtə</td><td>Nəyisə düzəltmək lazımdır. İkona klikləyin: panel nəyin səhv olduğunu yazır və onu düzəldən düyməni göstərir.</td></tr>
+</table>
+<h3>Altyazı (istəsəniz)</h3>
+<p>Qarşı tərəf danışdıqca dediklərini öz dilinizdə oxumaq üçün paneldə <span class="ui">Subtitles</span>-ı yandırın. macOS Mac-də səslənən səsi yazmaq üçün Tembr-ə icazə verib-verməyəcəyinizi bir dəfə soruşacaq.</p>
+<p>İlk dəfə Tembr qarşı tərəfi kimin dinləyəcəyini soruşur:</p>
+<ul>
+<li><span class="ui">Google</span> ən dəqiqidir və 77 dilin hamısını bilir. Mac-inizdə səslənən hər şey, zəng də daxil olmaqla, sizin açarınızla Google-a gedir, ona görə bunu altyazını yandırmazdan əvvəl qarşı tərəfə deyin.</li>
+<li><span class="ui">This Mac</span> hər şeyi Mac-inizdə saxlayır. Dəqiqliyi daha azdır, daha az dil bilir, Apple silicon və macOS 26 və ya daha yeni sistem tələb edir.</li>
+</ul>
+<p>Zənglərin mətnini saxlamaq istəsəniz, Subtitles-ın altındakı <span class="ui">Not saved</span>-ə klikləyin və qovluq seçin. Hər zəng ora hər iki tərəfin sözləri və tərcüməsi ilə mətn faylı kimi yazılacaq. Hər layihə üçün ayrıca qovluq yaradın və zəngdən əvvəl onu seçin.</p>
+</section>
+
+<section>
+<h2><span class="n">5</span>Səsiniz və sözləriniz hara gedir</h2>
+<ul>
+<li>Düyməni saxladığınız müddətdə səsiniz Mac-inizdən birbaşa Google-a, sizin öz açarınızla gedir. Tembr-ə heç nə getmir; Tembr-in serveri yoxdur.</li>
+<li>Altyazı yandırılıbsa və Google dinləyirsə, Mac-inizdə səslənən hər şey də həmin açarla birbaşa Google-a gedir. This Mac dinləyirsə, nə səs, nə də onun mətni Mac-inizdən çıxır.</li>
+<li>Tembr zəngin bitdiyini Zoom, Microsoft Teams, Webex və bir neçə başqa zəng proqramında görür və altyazını özü söndürür. Brauzerdə, FaceTime-da və ya başqa proqramda zəngdən sonra onu özünüz söndürün.</li>
+<li>Siz istəməsəniz, Tembr zəngdən heç nə saxlamır. Altyazı dayananda zəngin mətnini silir, yalnız siz mətnləri saxlamaq üçün qovluq seçmisinizsə, ora yazır.</li>
+<li>Tembr zənglərinizin səsini yazmır. <span class="ui">Record meeting audio</span> ayarı siz yandırmasanız, sönülü qalır.</li>
+<li>Texniki log Mac-inizdə, <code>~/Library/Logs/Tembr</code> qovluğunda qalır və heç yerə göndərilmir. Nəsə düz işləməsə, <span class="ui">Help › Copy Diagnostic Report</span> bizə göndərə biləcəyiniz qısa xülasəni kopyalayır.</li>
+</ul>
+</section>
+
+<section>
+<h2><span class="n">6</span>Necə keçdiyini bizə yazın</h2>
+<p>Real zəngdən sonra bu suallara bir neçə cümlə ilə cavab verib sizi dəvət edən şəxsə göndərin:</p>
+<ol>
+<li>Tərcüməni gözləmək söhbətə mane oldumu?</li>
+<li>Səs aydın idimi və sizin səsinizə oxşayırdımı?</li>
+<li>Qarşı tərəf nəyi başa düşmədi?</li>
+<li>Hansı iki dildən istifadə etdiniz və təxminən neçə dəqiqə danışdınız?</li>
+<li>Quraşdıranda sizi nə çaşdırdı?</li>
+</ol>
+</section>
+
+<section>
+<h2><span class="n">7</span>Tembr-i silmək</h2>
+<p>Tembr ikonuna klikləyin, <span class="ui">Quit Tembr</span>-i seçin və Tembr-i Applications-dan Zibil qutusuna (Trash) atın. BlackHole 2ch quraşdırılmış qalır; onu da silmək istəsəniz, <a href="https://github.com/ExistentialAudio/BlackHole">BlackHole səhifəsindəki</a> göstərişlərə əməl edin.</p>
+</section>
+<footer>Tembr 0.1.0 beta. Onu yaxşılaşdırmağa kömək etdiyiniz üçün təşəkkür edirik.</footer>
+
+</main>
+</body>
+</html>

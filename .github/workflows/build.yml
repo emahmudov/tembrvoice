@@ -1,0 +1,21 @@
+name: build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/lint.py
+      - run: python3 scripts/strings.py
+      - run: scripts/test.sh
+      - run: scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tembr
+          path: |
+            build/Tembr-*.dmg
+            build/Tembr-*.zip
+            build/checksums.txt

@@ -1,0 +1,39 @@
+import Foundation
+import Testing
+@testable import Tembr
+
+@MainActor @Suite struct SessionStoreTests {
+    func store() -> SessionStore {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("test-store-\(UUID().uuidString)")
+        return SessionStore(root: root)
+    }
+
+    func record(_ store: SessionStore, _ id: String) {
+        FileManager.default.createFile(atPath: AudioFileWriter.partial(store.systemAudioURL(id)).path, contents: Data(count: 1024))
+    }
+
+    @Test func aMeetingWithNothingSaidIsDropped() {
+        let s = store()
+        let id = s.begin().id
+        record(s, id)
+        s.end()
+        #expect(s.session(id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: s.folder(id).path))
+    }
+
+    @Test func aRecordingWithSpeechIsKeptWithoutLines() {
+        let s = store()
+        let id = s.begin().id
+        record(s, id)
+        s.end(heardSpeech: true)
+        #expect(s.session(id)?.hasAudio == true)
+        #expect(FileManager.default.fileExists(atPath: AudioFileWriter.partial(s.systemAudioURL(id)).path))
+    }
+
+    @Test func speechWithoutARecordingLeavesNothingToKeep() {
+        let s = store()
+        let id = s.begin().id
+        s.end(heardSpeech: true)
+        #expect(s.session(id) == nil)
+    }
+}

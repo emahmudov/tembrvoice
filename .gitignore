@@ -1,0 +1,28 @@
+# Build output
+.build/
+build/
+.swiftpm/
+.swift-module-cache/
+*.xcodeproj/
+*.app
+*.icns
+*.iconset/
+*.dmg
+
+# Local only: old backups, test screenshots, scratch
+v1/
+test-shots/
+
+.DS_Store
+!Resources/dmg/DS_Store
+
+# Compiled test helpers (build from tools/*.swift)
+tools/*
+!tools/*.swift
+!tools/macos-vm/
+
+# Signing keys never enter the repo
+*.jks
+*.keystore
+*.p12
+*.p8

@@ -5,6 +5,18 @@ import Testing
 @Suite struct LiveInterpreterTests {
     private let azerbaijani = speakLanguages.first { $0.code == "az" }!
 
+    @Test func chosenVoiceGoesToGoogle() {
+        func voiceName(_ setup: [String: Any]) -> String? {
+            let generation = (setup["setup"] as? [String: Any])?["generationConfig"] as? [String: Any]
+            let speech = generation?["speechConfig"] as? [String: Any]
+            let config = (speech?["voiceConfig"] as? [String: Any])?["prebuiltVoiceConfig"] as? [String: Any]
+            return config?["voiceName"] as? String
+        }
+        #expect(voiceName(LiveInterpreter.setup(from: azerbaijani, target: "en", terms: [], voice: SpeakVoice.female.google)) == "Kore")
+        #expect(voiceName(LiveInterpreter.setup(from: azerbaijani, target: "en", terms: [], voice: SpeakVoice.male.google)) == "Charon")
+        #expect(voiceName(LiveInterpreter.setup(from: azerbaijani, target: "en", terms: [], voice: SpeakVoice.like.google)) == nil)
+    }
+
     @Test func azerbaijaniKeepsItsHintAfterAnUntranslatedPress() {
         let heard = "Salam, məni yaxşı eşidirsiniz?"
         #expect(!SpeakEngine.dropsHint(from: "az", heard: heard, said: "", voiced: false))

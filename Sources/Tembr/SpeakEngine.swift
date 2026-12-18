@@ -765,7 +765,7 @@ final class SpeakEngine {
     func prepareLive() {
         guard turn == nil, live, settings.speakEnabled || probe != nil, let auth = liveAuth else { return }
         let to = targetCode
-        guard interpreter?.target != to else { return }
+        guard needsInterpreter(to: to) else { return }
         openInterpreter(auth: auth, to: to)
     }
 
@@ -775,10 +775,15 @@ final class SpeakEngine {
         from != "az" && said.isEmpty && heard.count >= 12 && !voiced
     }
 
+    private func needsInterpreter(to: String) -> Bool {
+        interpreter?.target != to || interpreter?.voice != settings.speakVoice?.google
+    }
+
     private func openInterpreter(auth: LiveAuth, to: String) {
         interpreter?.close()
         interpreter = LiveInterpreter(auth: auth, from: settings.speakFromLang, target: to, terms: knownWords?() ?? [],
-                                      plain: plainPairs.contains(settings.speakFromLang.code + ">" + to)) { [weak self] session, event in
+                                      plain: plainPairs.contains(settings.speakFromLang.code + ">" + to),
+                                      voice: settings.speakVoice?.google) { [weak self] session, event in
             self?.take(event, from: session)
         }
     }
@@ -790,7 +795,7 @@ final class SpeakEngine {
         }
         let to = targetCode
         if let turn, turn.to != to { endTurn() }
-        if interpreter?.target != to { openInterpreter(auth: auth, to: to) }
+        if needsInterpreter(to: to) { openInterpreter(auth: auth, to: to) }
         if turn == nil {
             turn = LiveTurn(from: settings.speakFromLang.code, to: to)
             firstAudioAt = nil

@@ -106,6 +106,7 @@ final class LiveInterpreter: RecognitionStream, @unchecked Sendable {
     static let chunkSeconds = 0.1
 
     let target: String
+    let voice: String?
     let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: false)!
     let results = AsyncThrowingStream<Recognition.Piece, Error> { $0.finish() }
 
@@ -117,14 +118,15 @@ final class LiveInterpreter: RecognitionStream, @unchecked Sendable {
     private var waiting = Data()
     private var silence: DispatchSourceTimer?
 
-    init(auth: LiveAuth, from: Lang, target: String, terms: [String], plain: Bool = false,
+    init(auth: LiveAuth, from: Lang, target: String, terms: [String], plain: Bool = false, voice: String? = nil,
          onEvent: @escaping @MainActor (LiveInterpreter, Event) -> Void) {
         self.target = target
+        self.voice = voice
         self.onEvent = onEvent
         socket = GoogleKey.session.webSocketTask(with: Self.request(auth))
         socket.maximumMessageSize = 4 << 20
         socket.resume()
-        post(Self.setup(from: from, target: target, terms: terms, plain: plain))
+        post(Self.setup(from: from, target: target, terms: terms, plain: plain, voice: voice))
         receive()
     }
 
@@ -272,15 +274,17 @@ final class LiveInterpreter: RecognitionStream, @unchecked Sendable {
         }
     }
 
-    static func setup(from: Lang, target: String, terms: [String], plain: Bool = false) -> [String: Any] {
+    static func setup(from: Lang, target: String, terms: [String], plain: Bool = false, voice: String? = nil) -> [String: Any] {
+        var generation: [String: Any] = [
+            "responseModalities": ["AUDIO"],
+            "translationConfig": ["targetLanguageCode": googleCode(target), "echoTargetLanguage": true] as [String: Any],
+        ]
+        if let voice { generation["speechConfig"] = ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice]]] }
         var setup: [String: Any] = [
             "model": model,
             "inputAudioTranscription": [String: String](),
             "outputAudioTranscription": [String: String](),
-            "generationConfig": [
-                "responseModalities": ["AUDIO"],
-                "translationConfig": ["targetLanguageCode": googleCode(target), "echoTargetLanguage": true] as [String: Any],
-            ] as [String: Any],
+            "generationConfig": generation,
         ]
         if !plain { setup["systemInstruction"] = ["parts": [["text": hint(from: from, target: target, terms: terms)]]] }
         return ["setup": setup]

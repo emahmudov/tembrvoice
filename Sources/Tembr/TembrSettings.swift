@@ -70,6 +70,17 @@ struct TembrSettingsView: View {
             } label: {
                 HStack(spacing: 8) { SideDot(them: true); Text("They hear") }
             }
+            Picker(selection: $settings.speakVoice) {
+                if settings.speakVoice == nil { Text("Choose…").tag(SpeakVoice?.none) }
+                ForEach(SpeakVoice.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+            } label: {
+                Label {
+                    Text("Voice")
+                    Text("A voice like yours copies how you sound, but it can change between sentences.")
+                } icon: {
+                    SideDot(them: true)
+                }
+            }
         }
     }
 

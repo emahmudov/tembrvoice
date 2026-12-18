@@ -74,7 +74,7 @@ struct FirstRunView: View {
 
     private var languages: some View {
         VStack(alignment: .leading, spacing: 0) {
-            title("Choose your languages", "Speak your own language in any call. The other side hears the translation, in a voice like yours.")
+            title("Choose your languages", "Speak your own language in any call. The other side hears the translation in the voice you choose.")
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
                 GridRow {
                     HStack(spacing: 8) { SideDot(them: false); Text("I speak") }
@@ -94,10 +94,20 @@ struct FirstRunView: View {
                     }
                     .labelsHidden().frame(width: 280)
                 }
+                GridRow {
+                    HStack(spacing: 8) { SideDot(them: true); Text("Voice") }
+                    Picker("Voice", selection: $settings.speakVoice) {
+                        if settings.speakVoice == nil { Text("Choose…").tag(SpeakVoice?.none) }
+                        ForEach(SpeakVoice.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                    }
+                    .labelsHidden().frame(width: 280)
+                }
             }
             .font(.system(size: 13))
             .padding(.top, 24)
-            Text("You can change both any time from the Tembr icon in the menu bar.")
+            Text("A voice like yours copies how you sound, but it can change between sentences.")
+                .font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 12)
+            Text("You can change the languages any time from the Tembr icon in the menu bar, and the voice in Settings.")
                 .font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 18)
         }
     }
@@ -298,7 +308,7 @@ struct FirstRunView: View {
         switch step {
         case 1, 2, 3:
             Button("Continue") { advance() }
-                .disabled((step == 2 && !keyReady) || (step == 3 && model.virtualMic == nil))
+                .disabled((step == 1 && settings.speakVoice == nil) || (step == 2 && !keyReady) || (step == 3 && model.virtualMic == nil))
                 .modifier(PrimaryLarge())
         default:
             switch testPart {

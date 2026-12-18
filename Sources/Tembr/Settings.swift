@@ -10,6 +10,26 @@ enum SubtitleEars: String {
     case google, mac
 }
 
+enum SpeakVoice: String, CaseIterable {
+    case male, female, like
+
+    var title: String {
+        switch self {
+        case .male: "Male voice"
+        case .female: "Female voice"
+        case .like: "A voice like yours"
+        }
+    }
+
+    var google: String? {
+        switch self {
+        case .male: "Charon"
+        case .female: "Kore"
+        case .like: nil
+        }
+    }
+}
+
 @MainActor
 final class AppSettings: ObservableObject {
     private let defaults = UserDefaults.standard
@@ -24,6 +44,9 @@ final class AppSettings: ObservableObject {
         didSet { save() }
     }
     @Published var subtitlesBy: SubtitleEars? {
+        didSet { save() }
+    }
+    @Published var speakVoice: SpeakVoice? {
         didSet { save() }
     }
     @Published var notesLanguage: String {
@@ -231,6 +254,7 @@ final class AppSettings: ObservableObject {
         target = defaults.string(forKey: "target") ?? "system"
         subtitles = defaults.string(forKey: "subtitles") ?? "both"
         subtitlesBy = defaults.string(forKey: "subtitlesBy").flatMap(SubtitleEars.init)
+        speakVoice = defaults.string(forKey: "speakVoice").flatMap(SpeakVoice.init)
         notesLanguage = defaults.string(forKey: "notesLanguage") ?? "mine"
         speakEnabled = defaults.bool(forKey: "speakEnabled")
         speakConfirmed = defaults.object(forKey: "speakConfirmed") as? Bool ?? defaults.bool(forKey: "speakEnabled")
@@ -297,6 +321,7 @@ final class AppSettings: ObservableObject {
         defaults.set(target, forKey: "target")
         defaults.set(subtitles, forKey: "subtitles")
         defaults.set(subtitlesBy?.rawValue, forKey: "subtitlesBy")
+        defaults.set(speakVoice?.rawValue, forKey: "speakVoice")
         defaults.set(notesLanguage, forKey: "notesLanguage")
         defaults.set(speakEnabled, forKey: "speakEnabled")
         defaults.set(speakConfirmed, forKey: "speakConfirmed")

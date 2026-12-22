@@ -1,5 +1,5 @@
 NSAudioCaptureUsageDescription = "Tembr listens to the sound your Mac plays to show subtitles of what the other side says.";
-NSMicrophoneUsageDescription = "Tembr uses the microphone only while you hold the talk key, to translate what you say.";
+NSMicrophoneUsageDescription = "Tembr uses the microphone while you hold the talk key or the dictation key, and during a call to pass your voice to the call app.";
 NSSpeechRecognitionUsageDescription = "Tembr turns speech into text on your Mac for the sound test and, if you choose This Mac, for subtitles.";
 NSLocalNetworkUsageDescription = "Only to reach the AI server you set up on your local network. The app doesn't look for or connect to other devices.";
 NSDocumentsFolderUsageDescription = "To save your call transcripts in the folder you chose.";

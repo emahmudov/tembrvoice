@@ -344,6 +344,9 @@ extension AppModel {
         dictation.talking = { [weak self] in self?.speakPhase == .listening }
         dictation.talkKey = { [weak self] in self?.settings.talkKey ?? .defaultTalk }
         dictation.openSettings = { [weak self] in self?.openSettings() }
+        dictation.holdChanged = { [weak self] held in
+            if held { self?.speak.pauseForward(.dictation) } else { self?.speak.resumeForward(.dictation) }
+        }
         dictation.apply()
     }
 

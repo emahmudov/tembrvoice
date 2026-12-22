@@ -1,5 +1,5 @@
 NSAudioCaptureUsageDescription = "ライブ字幕を作るため、このアプリは Mac で再生中の音声を読み取ります。";
-NSMicrophoneUsageDescription = "話すキーを押している間、このアプリはマイクを使ってあなたの言葉を相手の言語に翻訳します。会議室を聞くときは、マイクでその場の人の声を聞きます。";
+NSMicrophoneUsageDescription = "話すキーか音声入力キーを押している間と、通話中にあなたの声を通話アプリへ渡すために、このアプリはマイクを使います。";
 NSSpeechRecognitionUsageDescription = "このアプリは音声をテキストにするために音声認識を使います。";
 NSLocalNetworkUsageDescription = "AI サービスに設定したローカルネットワーク上のサーバーに接続するためだけに使います。このアプリがほかのデバイスを探したり接続したりすることはありません。";
 NSDocumentsFolderUsageDescription = "会議のあと、議事録と文字起こしを選んだフォルダに保存するため。";

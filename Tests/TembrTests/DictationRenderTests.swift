@@ -57,6 +57,22 @@ struct DictationRenderTests {
         }
     }
 
+    @Test func copyModePanelKeepsTheRecoveryLinks() async throws {
+        let rig = DictationRig()
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Kept for later.")
+        await rig.hold()
+        rig.streams.last?.send(.closed("The network connection was lost."))
+        await rig.settle()
+        rig.dictation.keyUp()
+        #expect(rig.dictation.canRetry && rig.dictation.lastText != nil)
+        for dark in [false, true] {
+            try draw(DictationPanelLine(dictation: rig.dictation, settings: rig.settings).padding(.horizontal, 16).frame(width: 340),
+                     size: CGSize(width: 340, height: 150), name: "dictation-panel-recovery", dark: dark)
+        }
+    }
+
     @Test func settingsAndPanel() throws {
         let off = DictationSettings(defaults: store(), talkKey: .rightOption)
         let on = DictationSettings(defaults: store(), talkKey: .rightOption)

@@ -984,6 +984,26 @@ final class DictationRig {
         #expect(began == 1)
     }
 
+    @Test func aTalkKeyReleaseTheListenerMissedDoesNotBlockDictation() async {
+        let speak = SpeakEngine(settings: AppSettings(), voiceMic: VoiceMic())
+        speak.talkKey(down: true)
+        #expect(DictationCall.busy(speak, keyDown: true))
+        #expect(DictationCall.busy(speak, keyDown: nil))
+        var lost = 0
+        #expect(!DictationCall.busy(speak, keyDown: false) { lost += 1 })
+        #expect(lost == 1)
+        #expect(!speak.keyHeld)
+        #expect(!DictationCall.busy(speak, keyDown: false) { lost += 1 })
+        #expect(lost == 1)
+
+        let rig = DictationRig()
+        speak.talkKey(down: true)
+        rig.dictation.talking = { DictationCall.busy(speak, keyDown: false) }
+        await rig.hold()
+        #expect(rig.holds == [true])
+        rig.dictation.cancelled(byEscape: false)
+    }
+
     @Test func theRoomAndTheForwardedVoicePauseWithTheKey() {
         let speak = SpeakEngine(settings: AppSettings(), voiceMic: VoiceMic())
         speak.pauseForward(.dictation)

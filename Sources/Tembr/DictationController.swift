@@ -628,6 +628,7 @@ final class Dictation: ObservableObject {
     func tick() {
         if keyHeld, keyWatch.released(down: keyIsDown(settings.key)) {
             debugLog("dictation: the key is up, but its release did not arrive")
+            solo.forgetPress()
             keyUp()
             return
         }

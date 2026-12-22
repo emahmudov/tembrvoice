@@ -240,6 +240,11 @@ final class SoloKey {
         return true
     }
 
+    func forgetPress() {
+        active = false
+        cancelKey = nil
+    }
+
     func stop() {
         if active { active = false; cancelKey = nil; onCancel?() }
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }

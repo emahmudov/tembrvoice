@@ -405,7 +405,15 @@ struct DictationSetupNote: View {
 
 @MainActor
 enum DictationCall {
-    static func busy(_ speak: SpeakEngine) -> Bool { speak.keyHeld }
+    static func busy(_ speak: SpeakEngine, keyDown: Bool? = nil, lost: () -> Void = {}) -> Bool {
+        guard speak.keyHeld else { return false }
+        guard keyDown == false else { return true }
+        debugLog("dictation: the talk key is up, but its release did not arrive; the talk press is dropped")
+        lost()
+        speak.talkKey(down: false)
+        speak.pressCancelled()
+        return false
+    }
 
     static func hold(_ held: Bool, speak: SpeakEngine) {
         if held { speak.pauseForward(.dictation) } else { speak.resumeForward(.dictation) }
@@ -420,7 +428,10 @@ extension AppModel {
         dictation.googleKey = { GoogleKey.read() }
         dictation.terms = { [weak self] in self?.vocabulary.terms.map(\.word) ?? [] }
         dictation.inputDevice = { [weak self] in self?.systemMic.recordingDevice }
-        dictation.talking = { [weak self] in self.map { DictationCall.busy($0.speak) } ?? false }
+        dictation.talking = { [weak self] in
+            guard let self else { return false }
+            return DictationCall.busy(self.speak, keyDown: DictationKeyWatch.isDown(self.settings.talkKey)) { self.talkSolo.forgetPress() }
+        }
         dictation.talkKey = { [weak self] in self?.settings.talkKey ?? .defaultTalk }
         dictation.openSettings = { [weak self] in self?.openSettings() }
         dictation.relaunch = { [weak self] in self?.reopenForDictation() }

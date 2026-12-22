@@ -294,12 +294,18 @@ final class DictationSession: @unchecked Sendable {
 enum DictationTranslation {
     static let model = "models/gemini-3.5-flash-lite"
     static let backup = "models/gemini-3.1-flash-lite"
-    static let timeout = 4.0
+    static let onMac = "on this Mac"
+    static let timeout = 2.5
     static let hedgeAfter = 0.8
+    static let retryAfter = 1.6
+    static let macAfter = 1.8
+    static let lastAfter = 2.2
+    static let deadline = 3.0
     static let raceFor = 90.0
     static let open = "<dictation>"
     static let close = "</dictation>"
     static let backupSession = URLSession(configuration: .ephemeral)
+    static let retrySession = URLSession(configuration: .ephemeral)
     static let trouble = Trouble()
 
     final class Trouble: @unchecked Sendable {
@@ -319,11 +325,17 @@ enum DictationTranslation {
             + "If the text is already in \(name), return it unchanged. Reply with the translation only, without the tags, quotes or notes."
     }
 
+    static func outputLimit(_ text: String) -> Int { max(256, 2 * text.utf16.count) }
+
     static func body(_ text: String, to code: String) -> [String: Any] {
         [
             "systemInstruction": ["parts": [["text": instruction(to: code)]]],
             "contents": [["role": "user", "parts": [["text": "\(open)\n\(text)\n\(close)"]]]],
-            "generationConfig": ["temperature": 0],
+            "generationConfig": [
+                "temperature": 0,
+                "maxOutputTokens": outputLimit(text),
+                "thinkingConfig": ["thinkingLevel": "minimal"],
+            ] as [String: Any],
         ]
     }
 
@@ -340,6 +352,7 @@ enum DictationTranslation {
     static func parse(_ data: Data) -> String? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let candidates = root["candidates"] as? [[String: Any]],
+              candidates.first?["finishReason"] as? String != "MAX_TOKENS",
               let parts = (candidates.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] else { return nil }
         let text = parts.filter { $0["thought"] as? Bool != true }.compactMap { $0["text"] as? String }.joined()
         let trimmed = unquoted(untagged(text.trimmingCharacters(in: .whitespacesAndNewlines)))
@@ -362,11 +375,25 @@ enum DictationTranslation {
         return text
     }
 
-    struct Attempt: Sendable {
+    struct Attempt: Sendable, Equatable {
         var text: String?
         var model: String
         var problem: String?
         var seconds: Double
+        var step = 0
+    }
+
+    struct Try: Sendable {
+        var after: Double
+        var model: String
+        var run: @Sendable () async -> Attempt
+    }
+
+    struct Timing: Sendable {
+        var hedge = DictationTranslation.hedgeAfter
+        var retry = DictationTranslation.retryAfter
+        var last = DictationTranslation.lastAfter
+        var deadline = DictationTranslation.deadline
     }
 
     static func attempt(_ text: String, to code: String, key: String, model: String, session: URLSession) async -> Attempt {
@@ -376,7 +403,7 @@ enum DictationTranslation {
             let (data, response) = try await session.data(for: request(text, to: code, key: key, model: model))
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 200 { out.text = parse(data) }
-            if out.text == nil { out.problem = status == 200 ? "empty answer" : "HTTP \(status)" }
+            if out.text == nil { out.problem = status == 200 ? (cutOff(data) ? "cut off" : "empty answer") : "HTTP \(status)" }
         } catch {
             out.problem = (error as? URLError)?.code == .timedOut ? "no answer in \(timeout) s" : error.localizedDescription
         }
@@ -384,39 +411,103 @@ enum DictationTranslation {
         return out
     }
 
-    private enum Step: Sendable {
-        case answer(Attempt)
-        case slow
+    static func cutOff(_ data: Data) -> Bool {
+        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return ((root?["candidates"] as? [[String: Any]])?.first?["finishReason"] as? String) == "MAX_TOKENS"
     }
 
-    static func translateTrying(_ text: String, to code: String, key: String, session: URLSession = GoogleKey.session,
-                                backupSession: URLSession = DictationTranslation.backupSession,
-                                hedge: Double = DictationTranslation.hedgeAfter, trouble: Trouble = DictationTranslation.trouble) async -> [Attempt] {
-        let race = trouble.racing(at: Date())
-        let tried = await withTaskGroup(of: Step.self) { group in
-            group.addTask { .answer(await attempt(text, to: code, key: key, model: model, session: session)) }
-            group.addTask {
-                if !race { try? await Task.sleep(nanoseconds: UInt64(hedge * 1_000_000_000)) }
-                return .slow
-            }
+    static func tries(_ text: String, to code: String, key: String, session: URLSession, backupSession: URLSession,
+                      retrySession: URLSession, race: Bool, timing: Timing = Timing()) -> [Try] {
+        func gemini(_ name: String, on used: URLSession, after: Double) -> Try {
+            Try(after: after, model: name) { await attempt(text, to: code, key: key, model: name, session: used) }
+        }
+        return [
+            gemini(model, on: session, after: 0),
+            gemini(backup, on: backupSession, after: race ? 0 : timing.hedge),
+            gemini(model, on: retrySession, after: timing.retry),
+            gemini(backup, on: retrySession, after: timing.last),
+        ]
+    }
+
+    private enum Step: Sendable {
+        case answer(Int, Attempt)
+        case due(Int)
+        case late
+    }
+
+    private static func pause(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+    }
+
+    static func hedged(_ tries: [Try], deadline: Double) async -> [Attempt] {
+        guard !tries.isEmpty else { return [] }
+        let started = Date()
+        return await withTaskGroup(of: Step.self) { group in
             var tried: [Attempt] = []
-            var second = false
+            var launched = 0
+            var open: Set<Int> = []
+            func launch() {
+                guard launched < tries.count else { return }
+                let i = launched, run = tries[i].run
+                group.addTask {
+                    var answer = await run()
+                    answer.step = i
+                    return .answer(i, answer)
+                }
+                open.insert(i)
+                launched += 1
+            }
+            launch()
+            for i in tries.indices.dropFirst() {
+                let wait = tries[i].after
+                group.addTask {
+                    await pause(wait)
+                    return .due(i)
+                }
+            }
+            group.addTask {
+                await pause(deadline)
+                return .late
+            }
             while let step = await group.next() {
-                if case .answer(let a) = step {
+                switch step {
+                case .answer(let i, let a):
+                    open.remove(i)
                     tried.append(a)
                     if a.text != nil {
                         group.cancelAll()
                         return tried
                     }
-                }
-                if !second {
-                    second = true
-                    group.addTask { .answer(await attempt(text, to: code, key: key, model: backup, session: backupSession)) }
+                    launch()
+                    if open.isEmpty {
+                        group.cancelAll()
+                        return tried
+                    }
+                case .due(let i):
+                    while launched <= i { launch() }
+                case .late:
+                    group.cancelAll()
+                    let waited = Date().timeIntervalSince(started)
+                    for i in open.sorted() {
+                        tried.append(Attempt(model: tries[i].model, problem: "still waiting at \(deadline) s", seconds: waited - tries[i].after, step: i))
+                    }
+                    return tried
                 }
             }
             return tried
         }
-        if tried.first?.model == model, tried.first?.text != nil {
+    }
+
+    static func translateTrying(_ text: String, to code: String, key: String, session: URLSession = GoogleKey.session,
+                                backupSession: URLSession = DictationTranslation.backupSession,
+                                retrySession: URLSession = DictationTranslation.retrySession,
+                                timing: Timing = Timing(),
+                                trouble: Trouble = DictationTranslation.trouble) async -> [Attempt] {
+        let race = trouble.racing(at: Date())
+        let plan = tries(text, to: code, key: key, session: session, backupSession: backupSession, retrySession: retrySession,
+                         race: race, timing: timing)
+        let tried = await hedged(plan, deadline: timing.deadline)
+        if tried.first?.step == 0, tried.first?.text != nil {
             if race { trouble.clear() }
         } else {
             trouble.mark(at: Date(), for: raceFor)
@@ -427,8 +518,12 @@ enum DictationTranslation {
     static func translate(_ text: String, to code: String, key: String, session: URLSession = GoogleKey.session) async -> String? {
         let tried = await translateTrying(text, to: code, key: key, session: session)
         for a in tried where a.problem != nil { debugLog("dictation: translation by \(a.model) failed: \(a.problem ?? "")") }
-        if let winner = tried.first(where: { $0.text != nil }), winner.model == backup { debugLog("dictation: the second model translated it") }
-        return tried.first { $0.text != nil }?.text
+        guard let winner = tried.first(where: { $0.text != nil }) else {
+            debugLog("dictation: no translation within \(deadline) s, the text stays in the spoken language")
+            return nil
+        }
+        if winner.model != model || tried.count > 1 { debugLog("dictation: translated by \(winner.model) after \(tried.count - 1) failed tries") }
+        return winner.text
     }
 
     static func warm(key: String, session: URLSession = GoogleKey.session, backupSession: URLSession = DictationTranslation.backupSession) {

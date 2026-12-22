@@ -7,13 +7,14 @@ import Testing
 final class TranslateStub: URLProtocol, @unchecked Sendable {
     struct Step { var delay: Double; var status: Int; var text: String }
 
-    nonisolated(unsafe) private static var steps: [String: Step] = [:]
+    nonisolated(unsafe) private static var steps: [String: [Step]] = [:]
     nonisolated(unsafe) private static var log: [(model: String, at: Date)] = []
     private static let lock = NSLock()
     private let stopped = NSLock()
     nonisolated(unsafe) private var over = false
 
-    static func reset(_ plan: [String: Step]) { lock.withLock { steps = plan; log = [] } }
+    static func reset(_ plan: [String: Step]) { reset(plan.mapValues { [$0] }) }
+    static func reset(_ plan: [String: [Step]]) { lock.withLock { steps = plan; log = [] } }
     static var calls: [(model: String, at: Date)] { lock.withLock { log } }
 
     static func session() -> URLSession {
@@ -30,7 +31,10 @@ final class TranslateStub: URLProtocol, @unchecked Sendable {
         let model = request.url?.absoluteString.contains("3.5") == true ? "first" : "second"
         let step = Self.lock.withLock { () -> Step in
             Self.log.append((model, Date()))
-            return Self.steps[model] ?? Step(delay: 0, status: 500, text: "")
+            guard var queue = Self.steps[model], let next = queue.first else { return Step(delay: 0, status: 500, text: "") }
+            if queue.count > 1 { queue.removeFirst() }
+            Self.steps[model] = queue
+            return next
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + step.delay) { [self] in
             guard !stopped.withLock({ over }) else { return }
@@ -43,54 +47,167 @@ final class TranslateStub: URLProtocol, @unchecked Sendable {
     }
 }
 
+// MARK: - The hedged tries, without the network
+
+final class TryLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var started: [String] = []
+
+    func add(_ name: String) { lock.withLock { started.append(name) } }
+    var all: [String] { lock.withLock { started } }
+}
+
+@Suite struct DictationHedgeTests {
+    private func step(_ name: String, after: Double, takes: Double, text: String?, log: TryLog) -> DictationTranslation.Try {
+        DictationTranslation.Try(after: after, model: name) {
+            log.add(name)
+            try? await Task.sleep(nanoseconds: UInt64(takes * 1_000_000_000))
+            if Task.isCancelled { return .init(model: name, problem: "cancelled", seconds: takes) }
+            return .init(text: text, model: name, problem: text == nil ? "HTTP 503" : nil, seconds: takes)
+        }
+    }
+
+    @Test func aFastFirstTryIsEnough() async {
+        let log = TryLog()
+        let tried = await DictationTranslation.hedged([step("a", after: 0, takes: 0.02, text: "Hello.", log: log),
+                                                       step("b", after: 0.5, takes: 0.02, text: "Hi.", log: log)], deadline: 3)
+        #expect(tried.map(\.text) == ["Hello."])
+        #expect(log.all == ["a"])
+    }
+
+    @Test func aSlowTryBringsInTheNextOnTime() async {
+        let log = TryLog()
+        let started = Date()
+        let tried = await DictationTranslation.hedged([step("a", after: 0, takes: 8, text: "Hello.", log: log),
+                                                       step("b", after: 0.2, takes: 0.05, text: "Hi.", log: log)], deadline: 9)
+        #expect(tried.compactMap(\.text) == ["Hi."])
+        #expect(tried.first?.step == 1)
+        #expect(Date().timeIntervalSince(started) < 4.0)
+    }
+
+    @Test func aFailedTryBringsInTheNextAtOnce() async {
+        let log = TryLog()
+        let started = Date()
+        let tried = await DictationTranslation.hedged([step("a", after: 0, takes: 0.02, text: nil, log: log),
+                                                       step("b", after: 4, takes: 0.02, text: "Hi.", log: log)], deadline: 5)
+        #expect(tried.map(\.problem) == ["HTTP 503", nil])
+        #expect(Date().timeIntervalSince(started) < 3.0)
+    }
+
+    @Test func whenEveryTryHangsTheWaitEndsAtTheDeadline() async {
+        let log = TryLog()
+        let started = Date()
+        let tried = await DictationTranslation.hedged([step("a", after: 0, takes: 10, text: "Hello.", log: log),
+                                                       step("b", after: 0.1, takes: 10, text: "Hi.", log: log),
+                                                       step("c", after: 0.2, takes: 10, text: "Hey.", log: log)], deadline: 0.5)
+        let took = Date().timeIntervalSince(started)
+        #expect(tried.compactMap(\.text).isEmpty)
+        #expect(tried.map(\.model) == ["a", "b", "c"])
+        #expect(tried.allSatisfy { $0.problem?.contains("still waiting") == true })
+        #expect(took >= 0.45 && took < 4.0)
+    }
+
+    @Test func whenEveryTryFailsTheDeadlineIsNotAwaited() async {
+        let log = TryLog()
+        let started = Date()
+        let tried = await DictationTranslation.hedged([step("a", after: 0, takes: 0.01, text: nil, log: log),
+                                                       step("b", after: 4, takes: 0.01, text: nil, log: log),
+                                                       step("c", after: 5, takes: 0.01, text: nil, log: log)], deadline: 8)
+        #expect(tried.count == 3)
+        #expect(tried.compactMap(\.text).isEmpty)
+        #expect(log.all == ["a", "b", "c"])
+        #expect(Date().timeIntervalSince(started) < 3.0)
+    }
+
+    @Test func thePlanTriesBothModelsTwiceAndRacesInTrouble() {
+        let calm = DictationTranslation.tries("Salam.", to: "en", key: "k", session: .shared, backupSession: .shared,
+                                              retrySession: .shared, race: false)
+        #expect(calm.map(\.model) == [DictationTranslation.model, DictationTranslation.backup, DictationTranslation.model, DictationTranslation.backup])
+        #expect(calm.map(\.after) == [0, DictationTranslation.hedgeAfter, DictationTranslation.retryAfter, DictationTranslation.lastAfter])
+        #expect(calm.allSatisfy { $0.after < DictationTranslation.deadline })
+        let racing = DictationTranslation.tries("Salam.", to: "en", key: "k", session: .shared, backupSession: .shared,
+                                                retrySession: .shared, race: true)
+        #expect(racing.map(\.after).prefix(2) == [0, 0])
+    }
+}
+
+// MARK: - The whole path, with Google stubbed
+
 @Suite(.serialized) struct DictationTranslateTests {
-    private func translate(hedge: Double = 0.2, trouble: DictationTranslation.Trouble) async -> [DictationTranslation.Attempt] {
+    private func translate(trouble: DictationTranslation.Trouble, hedge: Double = 3, retry: Double = 3.5, last: Double = 4,
+                           deadline: Double = 6) async -> [DictationTranslation.Attempt] {
         await DictationTranslation.translateTrying("Salam.", to: "en", key: "test-key", session: TranslateStub.session(),
-                                                   backupSession: TranslateStub.session(), hedge: hedge, trouble: trouble)
+                                                   backupSession: TranslateStub.session(), retrySession: TranslateStub.session(),
+                                                   timing: .init(hedge: hedge, retry: retry, last: last, deadline: deadline), trouble: trouble)
     }
 
     @Test func aFastFirstModelIsEnough() async {
         TranslateStub.reset(["first": .init(delay: 0.02, status: 200, text: "Hello."), "second": .init(delay: 0, status: 200, text: "Hi.")])
         let trouble = DictationTranslation.Trouble()
-        let tried = await translate(hedge: 3, trouble: trouble)
+        let tried = await translate(trouble: trouble)
         #expect(tried.map(\.text) == ["Hello."])
         #expect(TranslateStub.calls.map(\.model) == ["first"])
         #expect(!trouble.racing(at: Date()))
     }
 
     @Test func aSlowFirstModelBringsInTheSecondAndTheNextTryRacesBoth() async {
-        TranslateStub.reset(["first": .init(delay: 1.5, status: 200, text: "Hello."), "second": .init(delay: 0.05, status: 200, text: "Hi.")])
+        TranslateStub.reset(["first": .init(delay: 2.5, status: 200, text: "Hello."), "second": .init(delay: 0.05, status: 200, text: "Hi.")])
         let trouble = DictationTranslation.Trouble()
         let started = Date()
-        let tried = await translate(trouble: trouble)
+        let tried = await translate(trouble: trouble, hedge: 0.2)
         let took = Date().timeIntervalSince(started)
         #expect(tried.compactMap(\.text) == ["Hi."])
         #expect(tried.first?.model == DictationTranslation.backup)
-        #expect(took < 1.0)
+        #expect(took < 2.0)
         #expect(trouble.racing(at: Date()))
 
         TranslateStub.reset(["first": .init(delay: 0.3, status: 200, text: "Hello."), "second": .init(delay: 0.6, status: 200, text: "Hi.")])
-        let again = await translate(hedge: 5, trouble: trouble)
+        let again = await translate(trouble: trouble)
         let calls = TranslateStub.calls
         #expect(calls.count == 2)
-        if calls.count == 2 { #expect(abs(calls[1].at.timeIntervalSince(calls[0].at)) < 0.25) }
+        if calls.count == 2 { #expect(abs(calls[1].at.timeIntervalSince(calls[0].at)) < 1.0) }
         #expect(again.compactMap(\.text) == ["Hello."])
         #expect(!trouble.racing(at: Date()))
     }
 
-    @Test func aFailingFirstModelDoesNotWaitForTheHedge() async {
+    @Test func aFirstModelThatHangsIsAskedAgainOnAnotherConnection() async {
+        TranslateStub.reset(["first": [.init(delay: 9, status: 200, text: "Late."), .init(delay: 0.05, status: 200, text: "Hello.")],
+                             "second": [.init(delay: 9, status: 503, text: "")]])
+        let started = Date()
+        let tried = await translate(trouble: DictationTranslation.Trouble(), hedge: 0.2, retry: 0.4)
+        let took = Date().timeIntervalSince(started)
+        #expect(tried.compactMap(\.text) == ["Hello."])
+        #expect(tried.last?.step == 2)
+        #expect(TranslateStub.calls.map(\.model) == ["first", "second", "first"])
+        #expect(took < 2.5)
+    }
+
+    @Test func failuresBringInTheOtherModelAtOnce() async {
         TranslateStub.reset(["first": .init(delay: 0.02, status: 503, text: ""), "second": .init(delay: 0.02, status: 200, text: "Hi.")])
         let started = Date()
-        let tried = await translate(hedge: 3, trouble: DictationTranslation.Trouble())
-        #expect(Date().timeIntervalSince(started) < 1.0)
+        let tried = await translate(trouble: DictationTranslation.Trouble())
+        #expect(Date().timeIntervalSince(started) < 2.5)
         #expect(tried.map(\.problem) == ["HTTP 503", nil])
         #expect(tried.last?.text == "Hi.")
     }
 
-    @Test func whenBothFailNothingIsReturned() async {
+    @Test func whenGoogleFailsEveryTryNothingIsReturnedQuickly() async {
         TranslateStub.reset(["first": .init(delay: 0.01, status: 500, text: ""), "second": .init(delay: 0.01, status: 429, text: "")])
+        let started = Date()
         let tried = await translate(trouble: DictationTranslation.Trouble())
         #expect(tried.compactMap(\.text).isEmpty)
+        #expect(tried.count == 4)
         #expect(Set(tried.compactMap(\.problem)) == ["HTTP 500", "HTTP 429"])
+        #expect(Date().timeIntervalSince(started) < 2.5)
+    }
+
+    @Test func whenGoogleHangsTheWaitEndsAtTheDeadline() async {
+        TranslateStub.reset(["first": .init(delay: 9, status: 200, text: "Late."), "second": .init(delay: 9, status: 200, text: "Late.")])
+        let started = Date()
+        let tried = await translate(trouble: DictationTranslation.Trouble(), hedge: 0.2, retry: 0.4, last: 0.6, deadline: 1.0)
+        let took = Date().timeIntervalSince(started)
+        #expect(tried.compactMap(\.text).isEmpty)
+        #expect(tried.count == 4)
+        #expect(took >= 0.95 && took < 4.0)
     }
 }

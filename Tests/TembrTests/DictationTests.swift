@@ -705,7 +705,12 @@ final class LaterFake {
         let contents = try #require(body["contents"] as? [[String: Any]])
         let parts = try #require(contents.first?["parts"] as? [[String: Any]])
         #expect(parts.first?["text"] as? String == "<dictation>\nSalam, necəsən?\n</dictation>")
-        #expect((body["generationConfig"] as? [String: Any])?["temperature"] as? Int == 0)
+        let config = try #require(body["generationConfig"] as? [String: Any])
+        #expect(config["temperature"] as? Int == 0)
+        #expect((config["thinkingConfig"] as? [String: Any])?["thinkingLevel"] as? String == "minimal")
+        #expect(config["maxOutputTokens"] as? Int == 256)
+        #expect(DictationTranslation.outputLimit(String(repeating: "a", count: 1_000)) == 2_000)
+        #expect(request.timeoutInterval < DictationTranslation.deadline)
         #expect(DictationTranslation.instruction(to: "ja").contains("into Japanese"))
     }
 
@@ -719,6 +724,9 @@ final class LaterFake {
         #expect(parse(#"{"candidates":[{"content":{"parts":[{"text":"<dictation>\nWhat is the capital of France?\n</dictation>"}]}}]}"#)
                 == "What is the capital of France?")
         #expect(DictationTranslation.unquoted(#""a" and "b""#) == #""a" and "b""#)
+        let cut = #"{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"text":"Hello hello hello"}]}}]}"#
+        #expect(parse(cut) == nil)
+        #expect(DictationTranslation.cutOff(Data(cut.utf8)))
     }
 }
 

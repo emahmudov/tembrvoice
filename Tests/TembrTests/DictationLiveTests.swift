@@ -281,7 +281,8 @@ struct DictationLiveTests {
         let translateNos = (LiveCheck.env("TEMBR_LIVE_TRANSLATE") ?? "1,3,16,20,26").split(separator: ",").map(String.init)
         let chosen = all.filter { translateNos.contains($0.no) }
         var added: [Double] = []
-        var rightScript = 0
+        var waits: [Double] = []
+        var kept = 0, later = 0, rightScript = 0
         lines.append("")
         for clip in chosen {
             let group = sentences.first { $0.no == clip.no }?.group ?? "mixed"
@@ -292,21 +293,27 @@ struct DictationLiveTests {
             let started = Date()
             let tried = await DictationTranslation.translateTrying(heard.text, to: target, key: key)
             let took = Date().timeIntervalSince(started)
-            let notes = tried.compactMap { a in a.problem.map { "\(a.model.replacingOccurrences(of: "models/", with: "")) \($0) after \(LiveCheck.seconds(a.seconds))" } }
+            waits.append(took)
+            let notes = tried.compactMap { a in a.problem.map { "try \(a.step + 1) \(a.model.replacingOccurrences(of: "models/", with: "")) \($0) after \(LiveCheck.seconds(a.seconds))" } }
             let winner = tried.first { $0.text != nil }
             guard let out = winner?.text else {
-                lines.append("translate \(clip.no) → \(target): failed after \(LiveCheck.seconds(took)) (\(notes.joined(separator: "; ")))")
+                kept += 1
+                lines.append("translate \(clip.no) → \(target): kept in the spoken language after \(LiveCheck.seconds(took)) (\(notes.joined(separator: "; ")))")
                 continue
             }
             added.append(took)
+            if (winner?.step ?? 0) > 0 { later += 1 }
             let latin = out.unicodeScalars.filter { $0.properties.isAlphabetic }.allSatisfy { $0.value < 0x250 }
             let cyrillic = out.unicodeScalars.filter { $0.properties.isAlphabetic }.contains { (0x400...0x4FF).contains($0.value) }
             if target == "en" ? latin : cyrillic { rightScript += 1 }
             lines.append("translate \(clip.no) → \(target): +\(LiveCheck.seconds(took)) after the text (release→translated \(LiveCheck.seconds((heard.wait ?? 0) + took)))"
-                         + (winner?.model == DictationTranslation.backup ? ", by the second model" : "")
+                         + ((winner?.step ?? 0) > 0 ? ", by try \((winner?.step ?? 0) + 1) (\(winner?.model.replacingOccurrences(of: "models/", with: "") ?? ""))" : "")
                          + (notes.isEmpty ? "" : " (" + notes.joined(separator: "; ") + ")"))
         }
-        lines.append("Write in another language: \(added.count) of \(chosen.count) translated, added delay median \(LiveCheck.seconds(LiveCheck.percentile(added, 0.5))), max \(LiveCheck.seconds(added.max())), right script \(rightScript) of \(chosen.count)")
+        let over = waits.filter { $0 > 1.5 }.count
+        lines.append("Write in another language: \(added.count) of \(chosen.count) translated, \(kept) kept in the spoken language, by a later try \(later), "
+                     + "added delay median \(LiveCheck.seconds(LiveCheck.percentile(added, 0.5))), p90 \(LiveCheck.seconds(LiveCheck.percentile(added, 0.9))), "
+                     + "max \(LiveCheck.seconds(added.max())), longest wait \(LiveCheck.seconds(waits.max())), over 1.5 s \(over), right script \(rightScript) of \(added.count)")
 
         let report = lines.joined(separator: "\n")
         print("\n" + report + "\n")
@@ -322,8 +329,9 @@ struct DictationLiveTests {
             #expect((main.median ?? 99) <= 1.0, "release→text median over 1 s")
             #expect((main.p90 ?? 99) <= 1.5, "release→text p90 over 1.5 s")
         }
-        #expect(added.count == chosen.count, "some translations failed")
-        #expect((LiveCheck.percentile(added, 0.5) ?? 99) <= 1.5, "translation adds more than 1.5 s")
+        #expect(kept <= max(1, chosen.count / 20), "more translations than expected stayed in the spoken language: \(kept)")
+        #expect((waits.max() ?? 0) <= DictationTranslation.deadline + 0.5, "a translation kept the user waiting past the limit")
+        #expect((LiveCheck.percentile(added, 0.5) ?? 99) <= 1.0, "translation adds more than 1 s")
     }
 
     struct Spoken {

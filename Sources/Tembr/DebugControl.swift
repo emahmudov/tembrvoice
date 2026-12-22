@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CryptoKit
 import Foundation
 
 struct DebugReply {
@@ -13,6 +14,8 @@ struct DebugReply {
     static let maxLogBytes = 48_000
 
     static func carriesText(dev: Bool = DevBuild.isDev, debug: Bool) -> Bool { dev && debug }
+
+    static func logsText(dev: Bool = DevBuild.isDev, debug: Bool, diagnostics: Bool) -> Bool { dev ? debug : diagnostics }
 
     func json() -> String {
         var lines = Array(log.suffix(Self.maxLogLines))
@@ -31,6 +34,77 @@ nonisolated(unsafe) var debugLogCapture: [String]?
 
 @MainActor enum DebugRun {
     static var reply: DebugReply?
+    static var key: SymmetricKey?
+    static var ignored = 0
+
+    static func ignore() {
+        ignored += 1
+        if ignored <= 3 || ignored % 100 == 0 { debugLog("debug control: ignored \(ignored) command(s) without this launch's token") }
+    }
+}
+
+// MARK: - The token of this launch
+
+enum DebugToken {
+    static func file(in folder: URL = DevBuild.supportURL, channel: String? = DevBuild.channel) -> URL {
+        folder.appendingPathComponent("debug-token" + DevBuild.fileSuffix(channel))
+    }
+
+    static func create(at url: URL) -> SymmetricKey? {
+        let key = SymmetricKey(size: .bits256)
+        let hex = key.withUnsafeBytes { Data($0) }.hexString
+        return PrivateFiles.replace(url, with: Data(hex.utf8)) ? key : nil
+    }
+
+    static func read(_ url: URL) -> SymmetricKey? {
+        guard let text = try? String(contentsOf: url, encoding: .utf8),
+              let data = Data(hex: text.trimmingCharacters(in: .whitespacesAndNewlines)), data.count == 32 else { return nil }
+        return SymmetricKey(data: data)
+    }
+}
+
+enum DebugAuth {
+    static func signature(_ command: String, id: String?, key: SymmetricKey) -> String {
+        Data(HMAC<SHA256>.authenticationCode(for: signed(command, id: id), using: key)).hexString
+    }
+
+    static func command(from note: Notification, key: SymmetricKey) -> (text: String, id: String?)? {
+        let text = note.object as? String ?? ""
+        let id = note.userInfo?["id"] as? String
+        guard let auth = note.userInfo?["auth"] as? String, let code = Data(hex: auth),
+              HMAC<SHA256>.isValidAuthenticationCode(code, authenticating: signed(text, id: id), using: key) else { return nil }
+        return (text, id)
+    }
+
+    static func seal(_ reply: String, key: SymmetricKey) -> String? {
+        (try? ChaChaPoly.seal(Data(reply.utf8), using: key))?.combined.base64EncodedString()
+    }
+
+    static func open(_ sealed: String, key: SymmetricKey) -> String? {
+        guard let data = Data(base64Encoded: sealed), let box = try? ChaChaPoly.SealedBox(combined: data),
+              let plain = try? ChaChaPoly.open(box, using: key) else { return nil }
+        return String(decoding: plain, as: UTF8.self)
+    }
+
+    private static func signed(_ command: String, id: String?) -> Data { Data("command\n\(id ?? "")\n\(command)".utf8) }
+}
+
+extension Data {
+    var hexString: String { map { String(format: "%02x", $0) }.joined() }
+
+    init?(hex: String) {
+        guard hex.count % 2 == 0, hex.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(hex.count / 2)
+        var i = hex.startIndex
+        while i < hex.endIndex {
+            let next = hex.index(i, offsetBy: 2)
+            guard let byte = UInt8(hex[i..<next], radix: 16) else { return nil }
+            bytes.append(byte)
+            i = next
+        }
+        self.init(bytes)
+    }
 }
 
 @MainActor func debugFail(_ message: String, code: String = "failed") {
@@ -49,8 +123,9 @@ extension AppModel {
         reply.log = debugLogCapture ?? []
         debugLogCapture = nil
         DebugRun.reply = nil
+        guard let key = DebugRun.key, let sealed = DebugAuth.seal(reply.json(), key: key) else { return }
         DistributedNotificationCenter.default().postNotificationName(
-            Notification.Name(DevBuild.debugChannel + ".reply"), object: reply.json(), userInfo: nil, deliverImmediately: true)
+            Notification.Name(DevBuild.debugChannel + ".reply"), object: sealed, userInfo: nil, deliverImmediately: true)
     }
 
     func debugSnapshot(_ only: [String]) -> [String: Any] {

@@ -11,12 +11,14 @@ enum LiveCheck {
 
     static var on: Bool { env("TEMBR_LIVE") == "1" }
 
-    static var folder: URL {
-        URL(fileURLWithPath: env("TEMBR_LIVE_DIR") ?? NSHomeDirectory() + "/Desktop/projects/dictation-app/test")
+    struct NoFolder: Error, CustomStringConvertible {
+        let description = "set TEMBR_LIVE_DIR to the folder with sentences.csv, terms.txt and results/voice.json"
     }
 
-    static func file(_ variable: String, _ name: String) -> URL {
-        env(variable).map { URL(fileURLWithPath: $0) } ?? folder.appendingPathComponent(name)
+    static func file(_ variable: String, _ name: String) throws -> URL {
+        if let path = env(variable) { return URL(fileURLWithPath: path) }
+        guard let folder = env("TEMBR_LIVE_DIR") else { throw NoFolder() }
+        return URL(fileURLWithPath: folder).appendingPathComponent(name)
     }
 
     static var repo: URL {
@@ -38,14 +40,14 @@ enum LiveCheck {
     }
 
     static func clips() throws -> [(no: String, pcm: Data)] {
-        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file("TEMBR_LIVE_VOICE", "results/voice.json"))) as? [String: String] ?? [:]
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: try file("TEMBR_LIVE_VOICE", "results/voice.json"))) as? [String: String] ?? [:]
         return json.compactMap { no, b64 in
             Data(base64Encoded: b64).flatMap(DictationAudio.pcm16(wav:)).map { (no, $0) }
         }.sorted { Int($0.no) ?? 0 < Int($1.no) ?? 0 }
     }
 
     static func sentences() throws -> [LiveScore.Sentence] {
-        let rows = LiveScore.csv(try String(contentsOf: file("TEMBR_LIVE_SENTENCES", "sentences.csv"), encoding: .utf8))
+        let rows = LiveScore.csv(try String(contentsOf: try file("TEMBR_LIVE_SENTENCES", "sentences.csv"), encoding: .utf8))
         guard let head = rows.first else { return [] }
         let col = { (name: String) in head.firstIndex(of: name) ?? 0 }
         return rows.dropFirst().filter { $0.count == head.count }.map {
@@ -55,7 +57,7 @@ enum LiveCheck {
     }
 
     static func terms() throws -> [String] {
-        try String(contentsOf: file("TEMBR_LIVE_TERMS", "terms.txt"), encoding: .utf8)
+        try String(contentsOf: try file("TEMBR_LIVE_TERMS", "terms.txt"), encoding: .utf8)
             .split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
     }
 
@@ -104,7 +106,7 @@ enum LiveCheck {
     }
 }
 
-// MARK: - Scoring, the same way as the dictation-app test
+// MARK: - Scoring
 
 enum LiveScore {
     struct Sentence {

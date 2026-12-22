@@ -273,6 +273,17 @@ final class SpeakTester: ObservableObject {
         speak.pressEnded()
     }
 
+    static var recordings: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(Brand.slug + "-speak-test", isDirectory: true)
+    }
+
+    func discardRecordings() {
+        stopPlaying()
+        result?.micURL = nil
+        result?.heardURL = nil
+        try? FileManager.default.removeItem(at: Self.recordings)
+    }
+
     func cancel() {
         if phase == .talking { speak.pressCancelled() }
         speak.probe = nil
@@ -375,7 +386,7 @@ final class SpeakTester: ObservableObject {
             if let t = p.textAt, let tr = p.translatedAt { r.translate = tr.timeIntervalSince(t) }
             if let tr = p.translatedAt, let f = p.firstAudioAt { r.synth = f.timeIntervalSince(tr) }
         }
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(Brand.slug + "-speak-test", isDirectory: true)
+        let dir = Self.recordings
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if !r.sample, let wav = p.pressWAV {
             let url = dir.appendingPathComponent("mic.wav")

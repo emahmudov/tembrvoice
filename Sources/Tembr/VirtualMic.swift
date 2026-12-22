@@ -53,11 +53,16 @@ final class VirtualMicInstaller: ObservableObject {
         guard !busy else { return }
         Task {
             guard let pkg = await download() else { return }
-            if verifyOnly { state = .idle; return }
+            if verifyOnly {
+                Self.discard(pkg)
+                state = .idle
+                return
+            }
             state = .installing
             try? await Task.sleep(nanoseconds: 200_000_000)
-            let cmd = "/usr/sbin/installer -pkg " + shellQuote(pkg.path) + " -target / && " + Self.restartAudio
-            guard runPrivileged(cmd, prompt: L("\(appDisplayName)要安装虚拟麦克风，让会议里的人听到你的翻译。")) else { return }
+            let installed = runPrivileged(Self.installCommand(package: pkg.path, sha256: Self.packageSHA256), prompt: Self.installPrompt)
+            Self.discard(pkg)
+            guard installed else { return }
             state = .reloading
             await waitForDevice(onLoaded: onInstalled)
         }
@@ -95,8 +100,38 @@ final class VirtualMicInstaller: ObservableObject {
 
     // MARK: Steps
 
-    private static let restartAudio =
+    nonisolated static let restartAudio =
         "/bin/launchctl kickstart -k system/com.apple.audio.coreaudiod || /usr/bin/killall coreaudiod"
+
+    nonisolated static let checkFailed = 65
+
+    static var installPrompt: String {
+        "\(appDisplayName) wants to install BlackHole 2ch, the free virtual microphone from Existential Audio, so people in the call can hear your translation."
+    }
+
+    nonisolated static func installCommand(package: String, sha256: String, under base: String = "/private/var/tmp",
+                                           installer: String = "/usr/sbin/installer", then restart: String = restartAudio) -> String {
+        let steps = [
+            "d=$(/usr/bin/mktemp -d \(shellQuote(base + "/" + Brand.slug + "-mic.XXXXXX"))) || exit 1",
+            "p=\"$d/BlackHole2ch.pkg\"",
+            "if /bin/cp \(shellQuote(package)) \"$p\" && echo \(shellQuote(sha256 + "  "))\"$p\" | /usr/bin/shasum -a 256 -c - >/dev/null; "
+                + "then \(shellQuote(installer)) -pkg \"$p\" -target /; rc=$?; else rc=\(checkFailed); fi",
+            "/bin/rm -rf \"$d\"",
+            "[ \"$rc\" -eq 0 ] || exit \"$rc\"",
+            restart,
+        ]
+        return "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c " + shellQuote(steps.joined(separator: "; "))
+    }
+
+    nonisolated static func appleScript(_ command: String, prompt: String?) -> String {
+        let run = "do shell script \(appleQuote(command))"
+        guard let prompt else { return run }
+        return run + " with prompt \(appleQuote(prompt)) with administrator privileges"
+    }
+
+    private static func discard(_ pkg: URL) {
+        try? FileManager.default.removeItem(at: pkg.deletingLastPathComponent())
+    }
 
     private func download() async -> URL? {
         state = .downloading
@@ -108,6 +143,7 @@ final class VirtualMicInstaller: ObservableObject {
             }
             let digest = SHA256.hash(data: try Data(contentsOf: tmp)).map { String(format: "%02x", $0) }.joined()
             guard digest == Self.packageSHA256 else {
+                try? FileManager.default.removeItem(at: tmp)
                 debugLog("virtual mic: checksum mismatch \(digest)")
                 state = .failed(L("安装包校验未通过，已中止安装"))
                 return nil
@@ -127,13 +163,16 @@ final class VirtualMicInstaller: ObservableObject {
     }
 
     private func runPrivileged(_ command: String, prompt: String) -> Bool {
-        let script = "do shell script \(appleQuote(command)) with prompt \(appleQuote(prompt)) with administrator privileges"
         var errorInfo: NSDictionary?
-        NSAppleScript(source: script)?.executeAndReturnError(&errorInfo)
+        NSAppleScript(source: Self.appleScript(command, prompt: prompt))?.executeAndReturnError(&errorInfo)
         guard let errorInfo else { return true }
         let code = errorInfo[NSAppleScript.errorNumber] as? Int ?? 0
         debugLog("virtual mic: privileged command error \(errorInfo)")
-        state = code == -128 ? .idle : .failed(L("安装未完成，请再试一次"))
+        switch code {
+        case -128: state = .idle
+        case Self.checkFailed: state = .failed(L("安装包校验未通过，已中止安装"))
+        default: state = .failed(L("安装未完成，请再试一次"))
+        }
         return false
     }
 
@@ -154,8 +193,8 @@ final class VirtualMicInstaller: ObservableObject {
         runTest()
     }
 
-    private func shellQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-    private func appleQuote(_ s: String) -> String {
+    nonisolated private static func shellQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    nonisolated private static func appleQuote(_ s: String) -> String {
         "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 }

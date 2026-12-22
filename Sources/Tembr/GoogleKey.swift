@@ -9,6 +9,11 @@ enum GoogleKey {
         return DevBuild.isDev ? ProcessInfo.processInfo.environment["GEMINI_API_KEY"] : nil
     }
 
+    nonisolated static func looksLikeKey(_ text: String) -> Bool {
+        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return key.range(of: #"^(AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_.-]{30,})$"#, options: .regularExpression) != nil
+    }
+
     enum Check: String, Equatable {
         case works, rejected, region, offline
 

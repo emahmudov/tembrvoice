@@ -711,7 +711,7 @@ final class SystemPasteboard: PasteTarget {
     }
 
     func put(_ text: String) -> Int {
-        board.clearContents()
+        _ = board.prepareForNewContents(with: .currentHostOnly)
         board.setString(text, forType: .string)
         board.setData(Data(), forType: Self.own)
         lastWrite = board.changeCount

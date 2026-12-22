@@ -260,6 +260,7 @@ final class AppModel: ObservableObject {
         translator.onHealth = { [weak self] in self?.translationHealth = $0 }
         translator.proxyHint = { await ProxyProbe.hint() }
 
+        ling.enabled = DevBuild.isDev
         ling.config = { [weak self] in self?.settings.aiConfig ?? AIConfig(provider: .ling, base: AIProvider.ling.base, textModel: "Ling-3.1-flash") }
         translator.googleOff = true
         earsSetting = settings.$subtitlesBy.sink { [translator] in translator.onlyOnMac = $0 == .mac }
@@ -1827,14 +1828,22 @@ final class AppModel: ObservableObject {
 
     func installDebugControl() {
         guard settings.debug || DevBuild.isDev else { return }
+        let file = DebugToken.file()
+        guard let key = DebugToken.create(at: file) else {
+            debugLog("debug control off: could not write the token to \(file.path)")
+            return
+        }
+        DebugRun.key = key
         DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(DevBuild.debugChannel), object: nil, queue: .main
         ) { [weak self] note in
-            let cmd = note.object as? String ?? ""
-            let id = note.userInfo?["id"] as? String
-            MainActor.assumeIsolated { self?.runDebugCommand(cmd, id: id) }
+            let command = DebugAuth.command(from: note, key: key)
+            MainActor.assumeIsolated {
+                guard let command else { DebugRun.ignore(); return }
+                self?.runDebugCommand(command.text, id: command.id)
+            }
         }
-        debugLog("debug control ready")
+        debugLog("debug control ready, token in \(file.path)")
         MainThreadWatchdog.shared.start()
     }
 
@@ -2498,6 +2507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        model.speakTester.discardRecordings()
         model.stop()
         model.systemMic.release()
         model.speak.forwarder.stop()
@@ -2690,6 +2700,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         updateActivationPolicy(closing: w)
         if w == onboardingWindow {
             if model.speakTester.busy { model.speakTester.cancel() }
+            model.speakTester.discardRecordings()
             onboardingWindow = nil
         }
     }
@@ -2747,6 +2758,7 @@ struct AppMain {
                 exit(1)
             }
         }
+        if !DevBuild.isDev { LaunchArguments.dropSettings() }
         UserDefaults.standard.register(defaults: ["NSFullScreenMenuItemEverywhere": false])
         MainActor.assumeIsolated {
             let app = NSApplication.shared

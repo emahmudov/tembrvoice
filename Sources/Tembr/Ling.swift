@@ -155,11 +155,13 @@ final class LingClient: ObservableObject {
 
     var hideKey = false
 
+    var enabled = true
+
     var session: URLSession = .shared
 
     var hasKey: Bool { key != nil }
     var key: String? {
-        if hideKey { return nil }
+        if hideKey || !enabled { return nil }
         let c = config()
         if c.provider.id == .custom {
             guard let base = c.base else { return nil }
@@ -169,6 +171,7 @@ final class LingClient: ObservableObject {
     }
     var notesKey: String? {
         let c = config()
+        guard enabled else { return nil }
         guard c.notesOwnService, !hideKey, let own = AIKey.read(Self.notesKeyName) else { return key }
         return own
     }
@@ -213,7 +216,7 @@ final class LingClient: ObservableObject {
 
     func setKey(_ raw: String) async {
         let k = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !k.isEmpty else { return }
+        guard !k.isEmpty, enabled else { return }
         if hideKey { debugLog("ai key: not saved while hidden (debug)"); keyState = .invalid; return }
         AIKey.save(k, provider.id.rawValue)
         await check()
@@ -221,7 +224,7 @@ final class LingClient: ObservableObject {
 
     func setNotesKey(_ raw: String) async {
         let k = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !k.isEmpty, !hideKey else { return }
+        guard !k.isEmpty, !hideKey, enabled else { return }
         AIKey.save(k, Self.notesKeyName)
         await check()
     }

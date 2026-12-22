@@ -34,6 +34,9 @@ if [[ "${RELEASE:-}" != 1 ]]; then
     -c "Add :DevBuildStamp string $STAMP" "$PLIST"
   sed -i '' -E 's/^(CFBundle(Display)?Name = ")([^"]*)";/\1\3 Dev";/' \
     "$APP"/Contents/Resources/*.lproj/InfoPlist.strings
+else
+  /usr/libexec/PlistBuddy -c "Delete :NSLocalNetworkUsageDescription" "$PLIST"
+  sed -i '' '/^NSLocalNetworkUsageDescription = /d' "$APP"/Contents/Resources/*.lproj/InfoPlist.strings
 fi
 if [[ -n "${BUILD_NUMBER:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
@@ -45,9 +48,27 @@ ICON_FLAGS=()
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$PLIST")
-SIGN_FLAGS=(--sign -)
+LOCAL_IDENTITY="${LOCAL_SIGN_IDENTITY:-Tembr Local Signing}"
+SIGN_FLAGS=(--options runtime --entitlements "Resources/$NAME.entitlements")
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
-  SIGN_FLAGS=(--sign "$SIGN_IDENTITY" --options runtime --timestamp --entitlements "Resources/$NAME.entitlements")
+  SIGNER="$SIGN_IDENTITY"
+  SIGN_FLAGS+=(--sign "$SIGN_IDENTITY" --timestamp)
+elif [[ "$LOCAL_IDENTITY" != - ]] && security find-identity -v -p codesigning 2>/dev/null | grep -qF -- "$LOCAL_IDENTITY"; then
+  SIGNER="$LOCAL_IDENTITY"
+  SIGN_FLAGS+=(--sign "$LOCAL_IDENTITY")
+else
+  if [[ -n "${LOCAL_SIGN_IDENTITY:-}" && "$LOCAL_IDENTITY" != - ]]; then
+    echo "Note: no valid code-signing identity \"$LOCAL_IDENTITY\" in the keychain, signing ad hoc." >&2
+  fi
+  SIGNER="ad hoc"
+  SIGN_FLAGS+=(--sign -)
+  [[ "${RELEASE:-}" == 1 ]] || SIGN_FLAGS+=(--requirements "=designated => identifier \"$ID\"")
 fi
-codesign --force "${SIGN_FLAGS[@]}" --requirements "=designated => identifier \"$ID\"" "$APP" >/dev/null
-echo "Built $APP ($ID, signed by ${SIGN_IDENTITY:-ad hoc})"
+codesign --force "${SIGN_FLAGS[@]}" "$APP" >/dev/null || {
+  echo "codesign with \"$SIGNER\" failed. If Keychain Access asked about the key, allow codesign; LOCAL_SIGN_IDENTITY=- makes an ad hoc build." >&2
+  exit 1
+}
+echo "Built $APP ($ID, signed by $SIGNER, hardened runtime)"
+if [[ "$SIGNER" == "ad hoc" && "${RELEASE:-}" != 1 ]]; then
+  echo "Note: any app signed as $ID can use the permissions of this ad hoc build (README › Signing)." >&2
+fi

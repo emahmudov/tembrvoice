@@ -379,7 +379,11 @@ final class SpeakEngine {
             forwarding = false
             onForwardChange?()
         }
-        guard let input, let output, forwardRetry.ready(at: now) else { return }
+        guard let input, let output else {
+            if forwardRetry.failures > 0 { forwardRetry.reset() }
+            return
+        }
+        guard forwardRetry.ready(at: now) else { return }
         forwarder.onBroken = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.restartForwardOutput("its device changed") } }
         }

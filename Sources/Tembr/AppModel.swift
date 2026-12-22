@@ -2480,15 +2480,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { menu.tembrDockMenu() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if VoiceForward.warnsOnQuit(forwarding: model.speak.forwarding, relaunching: model.relaunching,
-                                    systemQuit: VoiceForward.quitBySystem) {
+        if !model.relaunching { model.refreshMicUsers() }
+        let call = VoiceForward.callApp(model.micUsers)
+        if VoiceForward.warnsOnQuit(callListens: call != nil, relaunching: model.relaunching,
+                                    systemQuit: VoiceForward.quitBySystem), let call {
             NSApp.activate()
-            let app = model.forwardingTo.flatMap { $0.isEmpty ? nil : $0 }
+            let mic = model.virtualMic?.name ?? "BlackHole 2ch"
             let alert = NSAlert()
             alert.messageText = "Quit Tembr during your call?"
-            alert.informativeText = app.map {
-                "\($0) uses BlackHole 2ch as its microphone. If Tembr quits, the other side hears silence until you choose your usual microphone in \($0)."
-            } ?? "Your call app uses BlackHole 2ch as its microphone. If Tembr quits, the other side hears silence until you choose your usual microphone there."
+            alert.informativeText = "\(call.name) uses \(mic) as its microphone. If Tembr quits, the other side hears silence until you choose your usual microphone in \(call.name)."
             alert.addButton(withTitle: "Keep Tembr Open")
             alert.addButton(withTitle: "Quit Anyway")
             let quit = alert.runModal() == .alertSecondButtonReturn

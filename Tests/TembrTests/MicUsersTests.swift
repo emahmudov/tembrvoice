@@ -15,6 +15,25 @@ import Testing
         #expect(MicUsers.owner(of: "com.apple.WebKit.GPU", running: running) == "com.apple.Safari")
         #expect(MicUsers.owner(of: "com.apple.WebKit.GPU", running: ["us.zoom.xos"]) == nil)
         #expect(MicUsers.owner(of: "org.example.tool", running: running) == nil)
+        #expect(MicUsers.owner(of: "com.apple.WebKit.GPU", running: ["com.apple.SafariTechnologyPreview"]) == "com.apple.SafariTechnologyPreview")
+        #expect(MicUsers.owner(of: "com.apple.WebKit.GPU", running: ["com.apple.Safari", "com.apple.SafariTechnologyPreview"]) == "com.apple.Safari")
+        let canary: Set<String> = ["com.google.Chrome", "com.google.Chrome.canary"]
+        #expect(MicUsers.owner(of: "com.google.Chrome.canary.helper", running: canary) == "com.google.Chrome.canary")
+        #expect(MicUsers.owner(of: "com.google.Chrome.helper", running: canary) == "com.google.Chrome")
+    }
+
+    @Test func browserBetasAndOtherCallAppsOnBlackHoleShowAsListening() {
+        let users = MicUsers.merge(
+            readers: [.init(bundleID: "com.google.Chrome.canary.helper", inputs: [virtual]),
+                      .init(bundleID: "com.tdesktop.Telegram", inputs: [virtual]),
+                      .init(bundleID: "com.apple.WebKit.GPU", inputs: [virtual]),
+                      .init(bundleID: "com.obsproject.obs-studio", inputs: [virtual])],
+            running: ["com.google.Chrome.canary": "Google Chrome Canary", "com.tdesktop.Telegram": "Telegram",
+                      "com.apple.SafariTechnologyPreview": "Safari Technology Preview", "com.obsproject.obs-studio": "OBS"],
+            virtualMic: virtual, deviceName: { names[$0] }, ownBundleID: "com.example.ownapp")
+        #expect(users.map(\.name) == ["Google Chrome Canary", "OBS", "Safari Technology Preview", "Telegram"])
+        #expect(users.allSatisfy { $0.state == .virtualMic })
+        #expect(users.filter(CallApps.hears).map(\.name) == ["Google Chrome Canary", "Safari Technology Preview", "Telegram"])
     }
 
     @Test func mergeSortsProblemsFirstAndListsIdleMeetingApps() {

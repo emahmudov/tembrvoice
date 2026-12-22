@@ -257,7 +257,7 @@ import Testing
 @Suite struct VoiceForwardRuleTests {
     private let zoomOnBlackHole = MicUser(bundleID: "us.zoom.xos", name: "Zoom", state: .virtualMic)
 
-    @Test func onlyACallAppOnTheVirtualMicCounts() {
+    @Test func onlyAnAppOnTheVirtualMicCounts() {
         #expect(VoiceForward.callApp([zoomOnBlackHole])?.name == "Zoom")
         #expect(VoiceForward.callApp([MicUser(bundleID: "com.google.Chrome", name: "Google Chrome", state: .virtualMic)])?.name
             == "Google Chrome")
@@ -266,6 +266,49 @@ import Testing
         #expect(VoiceForward.callApp([MicUser(bundleID: "com.obsproject.obs-studio", name: "OBS", state: .virtualMic)]) == nil)
         #expect(VoiceForward.callApp([MicUser(bundleID: "com.obsproject.obs-studio", name: "OBS", state: .virtualMic),
                                       zoomOnBlackHole])?.name == "Zoom")
+        #expect(VoiceForward.callApp([MicUser(bundleID: "com.example.notes", name: "Notes Taker", state: .virtualMic),
+                                      zoomOnBlackHole])?.name == "Zoom")
+    }
+
+    @Test func callAppsOffTheKnownListGetYourVoiceToo() {
+        let apps = ["com.tdesktop.Telegram", "ru.keepcoder.Telegram", "com.tencent.xinWeChat", "org.whispersystems.signal-desktop",
+                    "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary", "org.chromium.Chromium",
+                    "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Canary", "org.mozilla.firefoxdeveloperedition",
+                    "org.mozilla.nightly", "ru.yandex.desktop.yandex-browser", "com.operasoftware.OperaGX", "com.kagi.kagimacOS",
+                    "com.duckduckgo.macos.browser", "com.hnc.DiscordPTB", "com.hnc.DiscordCanary", "jp.naver.line.mac",
+                    "com.kakao.KakaoTalkMac", "im.riot.app", "com.apple.SafariTechnologyPreview", "com.example.new-call-app"]
+        for id in apps {
+            #expect(VoiceForward.callApp([MicUser(bundleID: id, name: id, state: .virtualMic)])?.bundleID == id, "\(id)")
+            #expect(VoiceForward.callApp([MicUser(bundleID: id, name: id, state: .otherMic("MacBook Pro Microphone"))]) == nil, "\(id)")
+        }
+    }
+
+    @Test func recordersAndAudioToolsNeverGetYourVoice() {
+        let tools = ["com.obsproject.obs-studio", "com.apple.QuickTimePlayerX", "com.apple.VoiceMemos", "org.audacityteam.audacity",
+                     "com.rogueamoeba.audiohijack", "com.rogueamoeba.Loopback", "com.rogueamoeba.soundsource",
+                     "com.apple.garageband10", "com.apple.logic10", "com.apple.FinalCut", "com.timpler.screenstudio",
+                     "pl.maketheweb.cleanshotx", "com.loom.desktop", "com.ableton.live", "com.cockos.reaper",
+                     "com.adobe.PremierePro.25", "com.techsmith.camtasia2023", "com.TechSmith.Snagit2024",
+                     "net.telestream.screenflow10", "com.descript.beachcube"]
+        for id in tools {
+            #expect(CallApps.isRecorder(id), "\(id)")
+            #expect(VoiceForward.callApp([MicUser(bundleID: id, name: id, state: .virtualMic)]) == nil, "\(id)")
+        }
+        for id in ["us.zoom.xos", "com.tdesktop.Telegram", "com.google.Chrome.canary", "com.apple.Safari"] {
+            #expect(!CallApps.isRecorder(id), "\(id)")
+        }
+    }
+
+    @Test func aCallAppOnAnotherMicIsAProblemOnlyWhenNothingHearsTembr() {
+        let teamsOnMac = MicUser(bundleID: "com.microsoft.teams2", name: "Microsoft Teams", state: .otherMic("MacBook Pro Microphone"))
+        let telegram = MicUser(bundleID: "com.tdesktop.Telegram", name: "Telegram", state: .virtualMic)
+        let obs = MicUser(bundleID: "com.obsproject.obs-studio", name: "OBS", state: .virtualMic)
+        let notes = MicUser(bundleID: "com.example.notes", name: "Notes Taker", state: .otherMic("MacBook Pro Microphone"))
+        #expect(CallApps.unheard([teamsOnMac]) == teamsOnMac)
+        #expect(CallApps.unheard([teamsOnMac, telegram]) == nil)
+        #expect(CallApps.unheard([teamsOnMac, obs]) == teamsOnMac)
+        #expect(CallApps.unheard([notes]) == nil)
+        #expect(CallApps.unheard([MicUser(bundleID: "us.zoom.xos", name: "Zoom", state: .idle)]) == nil)
     }
 
     @Test func forwardingNeedsTheMicrophoneAndNoHandsFree() {
@@ -401,11 +444,11 @@ import Testing
         #expect(VoiceForwarder.ioFrames(at: 8_000) == 64)
     }
 
-    @Test func quittingWarnsOnlyDuringAForwardedCall() {
-        #expect(VoiceForward.warnsOnQuit(forwarding: true, relaunching: false, systemQuit: false))
-        #expect(!VoiceForward.warnsOnQuit(forwarding: false, relaunching: false, systemQuit: false))
-        #expect(!VoiceForward.warnsOnQuit(forwarding: true, relaunching: true, systemQuit: false))
-        #expect(!VoiceForward.warnsOnQuit(forwarding: true, relaunching: false, systemQuit: true))
+    @Test func quittingWarnsWheneverACallListensToTembr() {
+        #expect(VoiceForward.warnsOnQuit(callListens: true, relaunching: false, systemQuit: false))
+        #expect(!VoiceForward.warnsOnQuit(callListens: false, relaunching: false, systemQuit: false))
+        #expect(!VoiceForward.warnsOnQuit(callListens: true, relaunching: true, systemQuit: false))
+        #expect(!VoiceForward.warnsOnQuit(callListens: true, relaunching: false, systemQuit: true))
         #expect(VoiceForward.systemQuitReasons.contains(OSType(kAEReallyLogOut)))
         #expect(VoiceForward.systemQuitReasons.contains(OSType(kAEShutDown)))
     }

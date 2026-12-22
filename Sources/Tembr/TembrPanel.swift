@@ -40,17 +40,8 @@ enum InterpretIssue: Equatable {
     }
 }
 
-enum CallApps {
-    static let known: Set<String> = MicUsers.meetingApps.union([
-        "com.apple.FaceTime", "com.tinyspeck.slackmacgap", "com.hnc.Discord", "ru.keepcoder.Telegram",
-        "net.whatsapp.WhatsApp", "com.skype.skype", "com.viber.osx", "com.google.Chrome", "com.apple.Safari",
-        "company.thebrowser.Browser", "org.mozilla.firefox", "com.microsoft.edgemac", "com.brave.Browser",
-        "com.operasoftware.Opera", "com.vivaldi.Vivaldi",
-    ])
-}
-
 extension AppModel {
-    var callUsers: [MicUser] { micUsers.filter { CallApps.known.contains($0.bundleID) } }
+    var callUsers: [MicUser] { micUsers.filter { CallApps.known.contains($0.bundleID) || $0.state == .virtualMic } }
 
     var interpretIssue: InterpretIssue? {
         if !setupDone { return .setup }
@@ -58,7 +49,7 @@ extension AppModel {
         if micStatus == .denied || micStatus == .restricted { return .micDenied }
         if talkNeedsPermission { return .keyPermission }
         if virtualMic == nil { return .noVirtualMic }
-        if let user = callUsers.first(where: { $0.state.isOther }) {
+        if let user = CallApps.unheard(micUsers) {
             var mic = ""
             if case .otherMic(let name) = user.state { mic = name }
             return .callApp(name: user.name, bundleID: user.bundleID, mic: mic)
@@ -66,7 +57,7 @@ extension AppModel {
         return nil
     }
 
-    var hearingApp: String? { callUsers.first { $0.state == .virtualMic }?.name }
+    var hearingApp: String? { VoiceForward.callApp(micUsers)?.name }
 
     var forwardingApp: String? { forwardingTo.map { $0.isEmpty ? "Your call app" : $0 } }
 

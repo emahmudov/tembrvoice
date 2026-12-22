@@ -11,7 +11,8 @@ enum VoiceForward {
     enum Mode: String { case auto, on, off }
 
     static func callApp(_ users: [MicUser]) -> MicUser? {
-        users.first { CallApps.known.contains($0.bundleID) && $0.state == .virtualMic }
+        let hearing = users.filter(CallApps.hears)
+        return hearing.first { CallApps.known.contains($0.bundleID) } ?? hearing.first
     }
 
     static func wanted(callHears: Bool, mode: Mode, handsFree: Bool, micAllowed: Bool) -> Bool {
@@ -23,8 +24,8 @@ enum VoiceForward {
         }
     }
 
-    static func warnsOnQuit(forwarding: Bool, relaunching: Bool, systemQuit: Bool) -> Bool {
-        forwarding && !relaunching && !systemQuit
+    static func warnsOnQuit(callListens: Bool, relaunching: Bool, systemQuit: Bool) -> Bool {
+        callListens && !relaunching && !systemQuit
     }
 
     static let systemQuitReasons: Set<OSType> = [

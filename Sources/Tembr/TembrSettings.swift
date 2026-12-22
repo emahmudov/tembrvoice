@@ -205,7 +205,7 @@ struct TembrSettingsView: View {
         } header: {
             Text("Microphones")
         } footer: {
-            Note("Call apps show up here while they use a microphone.")
+            Note("Call apps show up here while they use a microphone, and other apps while they use BlackHole 2ch.")
         }
     }
 
@@ -215,7 +215,7 @@ struct TembrSettingsView: View {
 
     private func usage(_ user: MicUser) -> String {
         switch user.state {
-        case .virtualMic: "Uses BlackHole 2ch"
+        case .virtualMic: CallApps.isRecorder(user.bundleID) ? "Uses BlackHole 2ch. Tembr doesn't pass your voice to this app." : "Uses BlackHole 2ch"
         case .otherMic(let mic): mic.isEmpty ? "Uses another microphone, so the other side can't hear Tembr." : "Uses \(mic), so the other side can't hear Tembr."
         case .idle: ""
         }

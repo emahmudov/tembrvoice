@@ -1265,7 +1265,6 @@
 "先用已装的：" = "Use one already here:";
 
 /* VirtualMic */
-"%@要安装虚拟麦克风，让会议里的人听到你的翻译。" = "%@ wants to install a virtual microphone so people in the meeting can hear your translation.";
 "安装包校验未通过，已中止安装" = "The package failed verification; installation stopped";
 "下载失败，请检查网络" = "Download failed; check your network";
 "安装未完成，请再试一次" = "Installation didn't finish; try again";

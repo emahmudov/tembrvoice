@@ -70,6 +70,7 @@ A release build listens only when the hidden `debug` default is on (`defaults wr
 ## Security notes
 
 - Every build runs with the hardened runtime, so other apps cannot load their code into Tembr through environment variables or libraries. See Signing for how macOS keeps Tembr's permissions.
+- The BlackHole package comes over HTTPS and is checked against its pinned SHA-256, then copied into a folder only root can write and checked there again before `installer` runs it.
 - After updating from 0.1.0, run `tccutil reset All com.tembrvoice.mac` once and allow the permissions again: 0.1.0 kept them under a requirement that any app with the same identifier could meet.
 
 ## Licence

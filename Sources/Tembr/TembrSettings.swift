@@ -50,7 +50,7 @@ struct TembrSettingsView: View {
         .sheet(item: $model.callGuide) { guide in
             CallGuideSheet(model: model, guide: guide) { model.callGuide = nil }
         }
-        .sheet(isPresented: $model.soundTestShown) {
+        .sheet(isPresented: $model.soundTestShown, onDismiss: { model.speakTester.discardRecordings() }) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Test your voice").font(.system(size: 17, weight: .semibold))
                 SoundTest(model: model, tester: model.speakTester)

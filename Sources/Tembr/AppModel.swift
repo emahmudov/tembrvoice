@@ -2506,6 +2506,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        model.speakTester.discardRecordings()
         model.stop()
         model.systemMic.release()
         model.speak.forwarder.stop()
@@ -2698,6 +2699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         updateActivationPolicy(closing: w)
         if w == onboardingWindow {
             if model.speakTester.busy { model.speakTester.cancel() }
+            model.speakTester.discardRecordings()
             onboardingWindow = nil
         }
     }

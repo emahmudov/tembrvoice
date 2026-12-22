@@ -651,7 +651,7 @@ struct CallGuideSheet: View {
             Text((guide.mic.isEmpty ? "\(guide.name) is using another microphone, so the other side never hears the translation."
                   : "\(guide.name) is using \(guide.mic), so the other side never hears the translation.")
                  + (model.settings.passVoice
-                    ? " Choose BlackHole 2ch once and keep it: while you hold the key, they hear the translation instead of your voice, and when it ends they hear you again."
+                    ? " Choose BlackHole 2ch once and keep it: while you hold the key, they hear the translation instead of your voice, and about a second after it ends they hear you again."
                     : " Choose BlackHole 2ch once and keep it: they hear the translation when you hold the key, and silence between translations."))
                 .font(.system(size: 12.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 9) {

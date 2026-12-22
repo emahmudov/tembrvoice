@@ -8,7 +8,9 @@ Usage: scripts/live-check.sh
 
 Streams the recorded test sentences through Google's live dictation, the way a held key would,
 and prints a score table: words wrong per 100, term hits, seconds from release to text, the
-"Write in another language" delay, and whether cleanup keeps the meaning.
+"Write in another language" delay, and whether cleanup keeps the meaning. Every run is also
+saved under build/live-checks/ as live-check-<date>-<time>.txt (the table, with the commit and
+settings it ran with) and .log (the full test output), so its numbers can be checked later.
 
 Needs the Google key in the Keychain item dictation-google; the test reads it and never prints it.
 The recordings and sentences stay outside the repo. Settings, all optional:
@@ -28,11 +30,24 @@ fi
 SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
 if [[ -z "${SDKROOT:-}" && -d "$SDK" ]]; then export SDKROOT="$SDK"; fi
 
-mkdir -p build
+mkdir -p build/live-checks
 rm -f build/live-check.txt
+stamp=$(date +%Y%m%d-%H%M%S)
+started=$(date '+%Y-%m-%d %H:%M:%S %z')
+commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
+if ! git diff --quiet HEAD -- Sources Tests scripts 2>/dev/null; then commit="$commit with uncommitted changes"; fi
 status=0
 TEMBR_LIVE=1 scripts/test.sh --filter 'DictationLiveTests|LiveScoreTests' > build/live-check.log 2>&1 || status=$?
-if [[ -f build/live-check.txt ]]; then cat build/live-check.txt; fi
-sed -E 's/\x1b\[[0-9;]*m//g' build/live-check.log | grep -E '✘|↳ [a-zA-Z→ ]+(under|over|failed|changed|without|adds)' || true
-echo "Full log: build/live-check.log"
+saved="build/live-checks/live-check-$stamp"
+{
+  echo "Live check started $started, finished $(date '+%Y-%m-%d %H:%M:%S %z'), commit $commit, exit $status"
+  env | grep -E '^TEMBR_LIVE_[A-Z_]+=' | grep -v '^TEMBR_LIVE_KEYCHAIN=' | sort || true
+  echo
+  if [[ -f build/live-check.txt ]]; then cat build/live-check.txt; else echo "No table: the tests stopped before writing it."; fi
+  echo
+  sed -E 's/\x1b\[[0-9;]*m//g' build/live-check.log | grep -E '✘|↳ [a-zA-Z→ ]+(under|over|failed|changed|without|adds|stayed|past)' || true
+} > "$saved.txt"
+cp build/live-check.log "$saved.log"
+cat "$saved.txt"
+echo "Saved: $saved.txt and $saved.log"
 exit "$status"

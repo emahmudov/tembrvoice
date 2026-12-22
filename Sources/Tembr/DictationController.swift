@@ -67,7 +67,7 @@ enum DictationTrouble {
 
     static func keepsWords(_ reason: String?) -> Bool { reason.map(kind) != .region }
 
-    static func message(_ reason: String?, kept: Bool) -> String {
+    static func message(_ reason: String?, kept: Bool, now: Date = Date(), calendar: Calendar = .current) -> String {
         let retry = "Your words are kept: open Tembr in the menu bar and choose Try again"
         switch reason.map(kind) {
         case .key?:
@@ -75,7 +75,12 @@ enum DictationTrouble {
         case .region?:
             return "Google doesn't offer its live dictation in your country."
         case .quota?:
-            return "Your Google key has reached its limit. " + (kept ? "\(retry) in a minute." : "Try again in a minute.")
+            let reset = Dictation.resumes(DictationTranslation.dailyReset(after: now), now: now, calendar: calendar)
+            if DictationTranslation.isDaily(reason ?? "") {
+                return "Your Google key used up its daily limit for dictation. It resets \(reset)." + (kept ? " Your words are kept for Try again." : "")
+            }
+            let daily = reset == Dictation.inAMinute ? "" : ", or \(reset) for a daily limit"
+            return "Your Google key reached its limit. " + (kept ? "Your words are kept for Try again" : "Try again") + " in a minute\(daily)."
         default:
             let start = reason == noAnswer ? "Google didn't answer in time." : "Couldn't reach Google."
             return start + " " + (kept ? "\(retry)." : "Check the internet connection and try again.")
@@ -216,7 +221,9 @@ final class Dictation: ObservableObject {
     @Published private(set) var lastText: String?
     @Published private(set) var canRetry = false
     @Published private(set) var holdsCall = false
-    @Published private(set) var writeInPaused: DictationTranslation.Limit?
+    @Published private(set) var writeInPaused: DictationTranslation.Limit? {
+        didSet { if writeInPaused != oldValue { watchPause() } }
+    }
 
     var googleKey: () -> String? = { nil }
     var terms: () -> [String] = { [] }
@@ -237,7 +244,8 @@ final class Dictation: ObservableObject {
     var translate: (String, String?, String, String) async -> DictationTranslation.Outcome = {
         await DictationTranslation.translate($0, from: $1, to: $2, key: $3)
     }
-    var writeInLimit: () -> DictationTranslation.Limit? = { DictationTranslation.quota.unavailable(at: Date()) }
+    var writeInLimit: () -> DictationTranslation.Limit? = { DictationTranslation.quota.paused(at: Date()) }
+    var forgetLimits: () -> Void = { DictationTranslation.quota.reset() }
     var warm: (String) -> Void = { DictationTranslation.warm(key: $0) }
     var pickMicrophone: (() -> OutputDevice?)?
     var isFront: (pid_t) -> Bool = { NSWorkspace.shared.frontmostApplication?.processIdentifier == $0 }
@@ -259,7 +267,7 @@ final class Dictation: ObservableObject {
     private var press = DictationPress()
     private var pressNumber = 0
     private var translation: Task<Void, Never>?
-    private var toldOn: Date?
+    private var pauseEnds: Timer?
     private let mic: DictationMicrophone
     private let heard = DictationTake()
     private var sink = DictationSink()
@@ -291,7 +299,15 @@ final class Dictation: ObservableObject {
     private var clipboardAsked = false
     private var lastOtherApp: NSRunningApplication?
     private var activation: NSObjectProtocol?
+    private var keySaved: NSObjectProtocol?
     lazy var inserter = TextInserter(focus: SystemFocus(), board: SystemPasteboard())
+
+    static let toldKey = "dictationWriteInToldOn"
+
+    private var toldOn: Date? {
+        get { defaults.object(forKey: Self.toldKey) as? Date }
+        set { defaults.set(newValue, forKey: Self.toldKey) }
+    }
 
     init(settings: DictationSettings, mic: DictationMicrophone = DictationMic()) {
         self.settings = settings
@@ -321,6 +337,9 @@ final class Dictation: ObservableObject {
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
             MainActor.assumeIsolated { self?.lastOtherApp = app }
+        }
+        keySaved = NotificationCenter.default.addObserver(forName: GoogleKey.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.keyChanged() }
         }
     }
 
@@ -460,6 +479,25 @@ final class Dictation: ObservableObject {
         if reopen != needsRelaunch { needsRelaunch = reopen }
         let paused = writeInLimit() ?? writeInPaused.flatMap { $0.until > clock() ? $0 : nil }
         if paused != writeInPaused { writeInPaused = paused }
+    }
+
+    func keyChanged() {
+        forgetLimits()
+        toldOn = nil
+        if writeInPaused != nil { writeInPaused = nil }
+        debugLog("dictation: the Google key changed, Write in asks Google again")
+    }
+
+    private func watchPause() {
+        pauseEnds?.invalidate()
+        pauseEnds = nil
+        guard let limit = writeInPaused else { return }
+        let left = max(0.05, limit.until.timeIntervalSince(clock()) + 0.05)
+        let timer = Timer(timeInterval: left, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        pauseEnds = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func watchPermissions() {
@@ -977,8 +1015,10 @@ final class Dictation: ObservableObject {
     }
     static let talkKeyHeld = "You're holding the talk key. Let go of it, then hold the dictation key."
 
-    static func resumes(_ until: Date, now: Date, calendar: Calendar = .current) -> String {
-        if until.timeIntervalSince(now) <= 90 { return "in a minute" }
+    nonisolated static let inAMinute = "in a minute"
+
+    nonisolated static func resumes(_ until: Date, now: Date, calendar: Calendar = .current) -> String {
+        if until.timeIntervalSince(now) <= 90 { return inAMinute }
         let time = until.formatted(Date.FormatStyle(date: .omitted, time: .shortened, calendar: calendar, timeZone: calendar.timeZone))
         return calendar.isDate(until, inSameDayAs: now) ? "at \(time)" : "tomorrow at \(time)"
     }
@@ -995,8 +1035,10 @@ final class Dictation: ObservableObject {
         let key = limit.free ? "your free Google key" : "your Google key"
         let why = "Write in resumes \(resumes(limit.until, now: now, calendar: calendar)): \(key) reached its \(limit.daily ? "daily " : "")limit, "
             + "so until then the text comes in the language you spoke."
-        return limit.free || limit.daily ? why + " A key with billing turned on has a higher limit." : why
+        return limit.free ? why + " " + billingNote : why
     }
+
+    static let billingNote = "A key with billing turned on has a higher limit: after you turn it on, Write in works again within half an hour."
 
     static func copiedMessage(_ reason: InsertPlan.KeepReason, pane: String = PermissionPane.accessibility) -> String {
         switch reason {

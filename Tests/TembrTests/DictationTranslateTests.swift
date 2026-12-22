@@ -448,6 +448,81 @@ final class TryLog: @unchecked Sendable {
         #expect(quota.out(at: now) == [DictationTranslation.model])
     }
 
+    @Test func aDailyLimitIsTriedAgainAfterHalfAnHourButStillShowsUntilTheReset() {
+        let quota = DictationTranslation.Quota()
+        let now = Date(timeIntervalSince1970: 1_797_951_924)
+        let daily = DictationTranslation.Limit(until: DictationTranslation.dailyReset(after: now), daily: true, free: true)
+        quota.mark(DictationTranslation.model, daily, at: now)
+        quota.mark(DictationTranslation.backup, daily, at: now)
+        #expect(quota.unavailable(at: now.addingTimeInterval(60)) == daily)
+        #expect(quota.out(at: now.addingTimeInterval(DictationTranslation.dailyRetry - 1)) == Set(DictationTranslation.models))
+        #expect(quota.unavailable(at: now.addingTimeInterval(DictationTranslation.dailyRetry + 1)) == nil)
+        #expect(quota.out(at: now.addingTimeInterval(DictationTranslation.dailyRetry + 1)).isEmpty)
+        #expect(quota.paused(at: now.addingTimeInterval(DictationTranslation.dailyRetry + 1)) == daily)
+        #expect(quota.paused(at: daily.until) == nil)
+
+        let soon = DictationTranslation.Limit(until: now.addingTimeInterval(600), daily: true)
+        #expect(DictationTranslation.Quota.retry(after: soon, at: now) == soon.until)
+        let minute = DictationTranslation.Limit(until: now.addingTimeInterval(20))
+        #expect(DictationTranslation.Quota.retry(after: minute, at: now) == minute.until)
+    }
+
+    @Test func halfAnHourAfterADailyLimitGoogleIsAskedAgainAndAnAnswerEndsThePause() async {
+        TranslateStub.reset(["first": .init(delay: 0.01, status: 200, text: "Hello."), "second": .init(delay: 0.01, status: 200, text: "Hi.")])
+        let quota = DictationTranslation.Quota()
+        let then = Date().addingTimeInterval(-(DictationTranslation.dailyRetry + 60))
+        let daily = DictationTranslation.Limit(until: Date().addingTimeInterval(3_600), daily: true, free: true)
+        quota.mark(DictationTranslation.model, daily, at: then)
+        quota.mark(DictationTranslation.backup, daily, at: then)
+        #expect(quota.paused(at: Date()) == daily)
+        let result = await outcome(quota: quota)
+        #expect(result == .translated("Hello."))
+        #expect(TranslateStub.calls.map(\.model) == ["first"])
+        #expect(quota.paused(at: Date()) == nil)
+    }
+
+    @Test func aSavedKeyForgetsEveryLimit() async {
+        TranslateStub.reset(["first": .init(delay: 0.01, status: 200, text: "Hello."), "second": .init(delay: 0.01, status: 200, text: "Hi.")])
+        let quota = DictationTranslation.Quota()
+        let daily = DictationTranslation.Limit(until: Date().addingTimeInterval(3_600), daily: true, free: true)
+        quota.mark(DictationTranslation.model, daily)
+        quota.mark(DictationTranslation.backup, daily)
+        #expect(await outcome(quota: quota) == .quota(daily))
+        #expect(TranslateStub.calls.isEmpty)
+        quota.reset()
+        #expect(quota.paused(at: Date()) == nil && quota.out(at: Date()).isEmpty)
+        #expect(await outcome(quota: quota) == .translated("Hello."))
+        #expect(TranslateStub.calls.map(\.model) == ["first"])
+    }
+
+    @Test func limitsAreKeptAcrossLaunchesWithoutTheKey() throws {
+        let name = "quota-\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        let now = Date(timeIntervalSince1970: 1_797_951_924)
+        let daily = DictationTranslation.Limit(until: DictationTranslation.dailyReset(after: now), daily: true, free: true)
+        let first = DictationTranslation.Quota(store: store, now: now)
+        first.mark(DictationTranslation.model, daily, at: now)
+        first.mark(DictationTranslation.backup, daily, at: now)
+
+        let again = DictationTranslation.Quota(store: store, now: now.addingTimeInterval(60))
+        #expect(again.unavailable(at: now.addingTimeInterval(60)) == daily)
+        #expect(again.out(at: now.addingTimeInterval(60)) == Set(DictationTranslation.models))
+        #expect(again.paused(at: now.addingTimeInterval(DictationTranslation.dailyRetry + 1)) == daily)
+
+        let saved = try #require(store.data(forKey: DictationTranslation.quotaKey))
+        let text = String(decoding: saved, as: UTF8.self)
+        #expect(!text.contains("test-key") && !text.contains("AIza"))
+        let fields = try #require(try JSONSerialization.jsonObject(with: saved) as? [String: [String: Any]])
+        #expect(Set(fields.keys) == Set(DictationTranslation.models))
+        #expect(Set(fields.values.flatMap(\.keys)) == ["limit", "retry"])
+
+        #expect(DictationTranslation.Quota(store: store, now: daily.until).paused(at: daily.until) == nil)
+        again.reset()
+        #expect(store.data(forKey: DictationTranslation.quotaKey) == nil)
+        #expect(DictationTranslation.Quota(store: store, now: now).paused(at: now) == nil)
+    }
+
     @Test func whenGoogleHangsTheWaitEndsAtTheDeadline() async {
         TranslateStub.reset(["first": .init(delay: 9, status: 200, text: "Late."), "second": .init(delay: 9, status: 200, text: "Late.")])
         let started = Date()

@@ -86,10 +86,10 @@ final class DictationRig {
                       selection: NSRange(location: 5, length: 0), before: "o", pid: pid)
     }
 
-    init(field: FocusSnapshot? = DictationRig.field()) {
+    init(field: FocusSnapshot? = DictationRig.field(), store shared: UserDefaults? = nil) {
         let name = "dictation-rig-\(UUID().uuidString)"
-        let store = UserDefaults(suiteName: name)!
-        store.removePersistentDomain(forName: name)
+        let store = shared ?? UserDefaults(suiteName: name)!
+        if shared == nil { store.removePersistentDomain(forName: name) }
         settings = DictationSettings(defaults: store, talkKey: .rightOption)
         settings.enabled = true
         settings.sounds = false
@@ -103,6 +103,7 @@ final class DictationRig {
         dictation.secureInput = { false }
         dictation.warm = { _ in }
         dictation.writeInLimit = { nil }
+        dictation.forgetLimits = {}
         dictation.tail = 0.01
         dictation.openAfter = 0.01
         dictation.pasteLastAfter = 0.01
@@ -474,7 +475,8 @@ final class DictationRig {
             notices += reasons.map { Dictation.copiedMessage($0, pane: pane) }
             notices += reasons.map { Dictation.notTranslated + Dictation.copiedMessage($0, pane: pane) }
         }
-        for reason in [nil, "HTTP 401", "HTTP 429", "User location is not supported for the API use.", DictationTrouble.noAnswer, "The network connection was lost."] {
+        for reason in [nil, "HTTP 401", "HTTP 429", "Quota exceeded for quota metric 'Requests per day'", "User location is not supported for the API use.",
+                       DictationTrouble.noAnswer, "The network connection was lost."] {
             notices += [DictationTrouble.message(reason, kept: true), DictationTrouble.message(reason, kept: false)]
         }
         notices += [Dictation.talkKeyHeld, Dictation.untranslated, Dictation.untranslated + " It also stays on your clipboard.", Dictation.passwordField,
@@ -785,6 +787,103 @@ final class DictationRig {
         rig.now = rig.now.addingTimeInterval(5 * 3_600)
         rig.dictation.refresh()
         #expect(rig.dictation.writeInPaused == nil)
+    }
+
+    @Test func aSavedKeyEndsThePauseAndANewLimitIsExplainedAgain() async {
+        let rig = DictationRig()
+        rig.settings.writeIn = "en"
+        var forgot = 0
+        rig.dictation.forgetLimits = { forgot += 1 }
+        let limit = DictationTranslation.Limit(until: rig.now.addingTimeInterval(4 * 3_600), daily: true, free: true)
+        rig.dictation.translate = { _, _, _, _ in .quota(limit) }
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Salam.", language: "az")
+        #expect(rig.notice == Dictation.untranslatedNote(.limit(limit), now: rig.now, full: true))
+        #expect(rig.dictation.writeInPaused == limit)
+
+        NotificationCenter.default.post(name: GoogleKey.changed, object: nil)
+        await rig.settle()
+        #expect(forgot == 1)
+        #expect(rig.dictation.writeInPaused == nil)
+        rig.dictation.refresh()
+        #expect(rig.dictation.writeInPaused == nil)
+
+        await rig.hold()
+        rig.dictation.tick()
+        #expect(rig.shown == .listening("Types in English"))
+        await rig.release()
+        await rig.answer("Necəsən?", language: "az")
+        #expect(rig.notice == Dictation.untranslatedNote(.limit(limit), now: rig.now, full: true))
+    }
+
+    @Test func theLongExplanationIsShownOnceADayEvenAfterTembrReopens() async throws {
+        let name = "dictation-told-\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        let first = DictationRig(store: store)
+        first.settings.writeIn = "en"
+        let limit = DictationTranslation.Limit(until: first.now.addingTimeInterval(4 * 3_600), daily: true, free: true)
+        first.dictation.translate = { _, _, _, _ in .quota(limit) }
+        await first.hold()
+        await first.release()
+        await first.answer("Salam.", language: "az")
+        #expect(first.notice == Dictation.untranslatedNote(.limit(limit), now: first.now, full: true))
+        #expect(store.object(forKey: Dictation.toldKey) as? Date == DictationTranslation.dailyReset(after: first.now))
+
+        let reopened = DictationRig(store: store)
+        reopened.now = first.now
+        reopened.dictation.translate = { _, _, _, _ in .quota(limit) }
+        await reopened.hold()
+        await reopened.release()
+        await reopened.answer("Necəsən?", language: "az")
+        #expect(reopened.notice == Dictation.untranslatedNote(.limit(limit), now: reopened.now, full: false))
+    }
+
+    @Test func aPauseThatEndsWhileNobodyDictatesClearsItself() async {
+        let rig = DictationRig()
+        rig.settings.writeIn = "en"
+        var limit = DictationTranslation.Limit(until: rig.now)
+        rig.dictation.translate = { [unowned rig] _, _, _, _ in
+            limit = DictationTranslation.Limit(until: rig.now.addingTimeInterval(0.1))
+            return .quota(limit)
+        }
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Salam.", language: "az")
+        #expect(rig.dictation.writeInPaused == limit)
+        rig.now = rig.now.addingTimeInterval(0.2)
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(rig.dictation.writeInPaused == nil)
+    }
+
+    @Test func onlyAFreeKeyIsToldAboutBilling() {
+        let now = Date(timeIntervalSince1970: 1_797_951_924)
+        let until = DictationTranslation.dailyReset(after: now)
+        #expect(Dictation.pausedNote(.init(until: until, daily: true, free: true), now: now).hasSuffix(Dictation.billingNote))
+        #expect(!Dictation.pausedNote(.init(until: until, daily: true, free: false), now: now).contains("billing"))
+        #expect(!Dictation.pausedNote(.init(until: now.addingTimeInterval(20)), now: now).contains("billing"))
+    }
+
+    @Test func theLiveDictationSaysWhenAFreeKeysDailyLimitResets() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Baku")!
+        let now = Date(timeIntervalSince1970: 1_797_951_924)
+        let reset = Dictation.resumes(DictationTranslation.dailyReset(after: now), now: now, calendar: calendar)
+        #expect(reset.hasPrefix("tomorrow at "))
+        let daily = "Quota exceeded for metric: generativelanguage.googleapis.com/bidi_requests_free_tier, quotaId: RequestsPerDayPerProjectPerModel-FreeTier"
+        #expect(DictationTrouble.kind(daily) == .quota)
+        #expect(DictationTrouble.message(daily, kept: true, now: now, calendar: calendar)
+                == "Your Google key used up its daily limit for dictation. It resets \(reset). Your words are kept for Try again.")
+        #expect(DictationTrouble.message(daily, kept: false, now: now, calendar: calendar)
+                == "Your Google key used up its daily limit for dictation. It resets \(reset).")
+        #expect(DictationTrouble.message("HTTP 429", kept: false, now: now, calendar: calendar)
+                == "Your Google key reached its limit. Try again in a minute, or \(reset) for a daily limit.")
+        #expect(DictationTrouble.message("HTTP 429", kept: true, now: now, calendar: calendar)
+                == "Your Google key reached its limit. Your words are kept for Try again in a minute, or \(reset) for a daily limit.")
+        let justBefore = DictationTranslation.dailyReset(after: now).addingTimeInterval(-30)
+        #expect(DictationTrouble.message("HTTP 429", kept: false, now: justBefore, calendar: calendar)
+                == "Your Google key reached its limit. Try again in a minute.")
     }
 
     @Test func theTimeTheLimitResetsIsSaidPlainly() {

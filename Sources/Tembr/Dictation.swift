@@ -302,12 +302,14 @@ enum DictationTranslation {
     static let deadline = 3.0
     static let raceFor = 90.0
     static let quotaPause = 300.0
+    static let dailyRetry = 1_800.0
+    static let quotaKey = "dictationWriteInLimits"
     static let open = "<dictation>"
     static let close = "</dictation>"
     static let backupSession = URLSession(configuration: .ephemeral)
     static let retrySession = URLSession(configuration: .ephemeral)
     static let trouble = Trouble()
-    static let quota = Quota()
+    static let quota = Quota(store: .standard)
 
     final class Trouble: @unchecked Sendable {
         private let lock = NSLock()
@@ -320,25 +322,79 @@ enum DictationTranslation {
 
     // MARK: Google's limits on a key
 
-    struct Limit: Sendable, Equatable {
+    struct Limit: Sendable, Equatable, Codable {
         var until: Date
         var daily = false
         var free = false
     }
 
     final class Quota: @unchecked Sendable {
-        private let lock = NSLock()
-        private var spent: [String: Limit] = [:]
+        struct Mark: Sendable, Equatable, Codable {
+            var limit: Limit
+            var retry: Date
+        }
 
-        func mark(_ model: String, _ limit: Limit) { lock.withLock { spent[model] = limit } }
-        func clear(_ model: String) { lock.withLock { _ = spent.removeValue(forKey: model) } }
-        func out(at now: Date) -> Set<String> { lock.withLock { Set(spent.filter { $0.value.until > now }.keys) } }
+        private let lock = NSLock()
+        private let store: UserDefaults?
+        private let storeKey: String
+        private var spent: [String: Mark] = [:]
+
+        init(store: UserDefaults? = nil, key: String = DictationTranslation.quotaKey, now: Date = Date()) {
+            self.store = store
+            storeKey = key
+            guard let data = store?.data(forKey: key), let saved = try? JSONDecoder().decode([String: Mark].self, from: data) else { return }
+            spent = saved.filter { $0.value.limit.until > now }
+        }
+
+        static func retry(after limit: Limit, at now: Date) -> Date {
+            limit.daily ? min(limit.until, now.addingTimeInterval(DictationTranslation.dailyRetry)) : limit.until
+        }
+
+        func mark(_ model: String, _ limit: Limit, at now: Date = Date()) {
+            lock.withLock {
+                spent[model] = Mark(limit: limit, retry: Self.retry(after: limit, at: now))
+                save()
+            }
+        }
+
+        func clear(_ model: String) {
+            lock.withLock {
+                guard spent.removeValue(forKey: model) != nil else { return }
+                save()
+            }
+        }
+
+        func reset() {
+            lock.withLock {
+                spent = [:]
+                save()
+            }
+        }
+
+        func out(at now: Date) -> Set<String> { lock.withLock { Set(spent.filter { $0.value.retry > now }.keys) } }
 
         func unavailable(at now: Date, models: [String] = DictationTranslation.models) -> Limit? {
             lock.withLock {
-                let limits = models.compactMap { spent[$0] }.filter { $0.until > now }
+                let resting = models.compactMap { spent[$0] }.filter { $0.retry > now }
+                guard !models.isEmpty, resting.count == models.count else { return nil }
+                return resting.map(\.limit).min { $0.until < $1.until }
+            }
+        }
+
+        func paused(at now: Date, models: [String] = DictationTranslation.models) -> Limit? {
+            lock.withLock {
+                let limits = models.compactMap { spent[$0]?.limit }.filter { $0.until > now }
                 guard !models.isEmpty, limits.count == models.count else { return nil }
                 return limits.min { $0.until < $1.until }
+            }
+        }
+
+        private func save() {
+            guard let store else { return }
+            if spent.isEmpty {
+                store.removeObject(forKey: storeKey)
+            } else if let data = try? JSONEncoder().encode(spent) {
+                store.set(data, forKey: storeKey)
             }
         }
     }
@@ -347,6 +403,11 @@ enum DictationTranslation {
         var pacific = Calendar(identifier: .gregorian)
         pacific.timeZone = TimeZone(identifier: "America/Los_Angeles") ?? .current
         return pacific.date(byAdding: .day, value: 1, to: pacific.startOfDay(for: now)) ?? now.addingTimeInterval(86_400)
+    }
+
+    static func isDaily(_ text: String) -> Bool {
+        let words = text.lowercased()
+        return ["perday", "per_day", "per day", "daily"].contains(where: words.contains)
     }
 
     static func seconds(_ text: String) -> Double? {
@@ -363,7 +424,7 @@ enum DictationTranslation {
         let names = violations.flatMap { [$0["quotaId"], $0["quotaMetric"]].compactMap { $0 as? String } } + [message]
         let words = names.joined(separator: " ").lowercased()
         let free = words.contains("free_tier") || words.contains("freetier") || words.contains("free tier")
-        if ["perday", "per_day", "per day", "daily"].contains(where: words.contains) {
+        if isDaily(words) {
             return Limit(until: dailyReset(after: now), daily: true, free: free)
         }
         let hinted = details.compactMap { ($0["retryDelay"] as? String).flatMap(seconds) }.first

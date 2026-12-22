@@ -137,7 +137,7 @@ struct TembrSettingsView: View {
                         Button("Check again") { recheck() }
                         Button("Replace…") { replacingKey = true }
                         Button("Remove") {
-                            AIKey.remove(LiveInterpreter.service)
+                            GoogleKey.remove()
                             GoogleKey.forget()
                             model.listen.keyChanged()
                             model.objectWillChange.send()
@@ -431,7 +431,7 @@ struct GoogleKeyEntry: View {
 
     private func save() {
         let key = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, !checking, AIKey.save(key, LiveInterpreter.service) else { return }
+        guard !key.isEmpty, !checking, GoogleKey.save(key) else { return }
         draft = ""
         model.speakFromChanged()
         checking = true

@@ -3,10 +3,23 @@ import SwiftUI
 @MainActor
 enum GoogleKey {
     static let page = URL(string: "https://aistudio.google.com/apikey")!
+    nonisolated static let changed = Notification.Name(Brand.label("googleKeyChanged"))
 
     static func read() -> String? {
         if let saved = AIKey.read(LiveInterpreter.service) { return saved }
         return DevBuild.isDev ? ProcessInfo.processInfo.environment["GEMINI_API_KEY"] : nil
+    }
+
+    @discardableResult
+    static func save(_ key: String) -> Bool {
+        guard AIKey.save(key, LiveInterpreter.service) else { return false }
+        NotificationCenter.default.post(name: changed, object: nil)
+        return true
+    }
+
+    static func remove() {
+        AIKey.remove(LiveInterpreter.service)
+        NotificationCenter.default.post(name: changed, object: nil)
     }
 
     nonisolated static func looksLikeKey(_ text: String) -> Bool {
@@ -83,7 +96,7 @@ struct GoogleKeyRow: View {
                 Spacer(minLength: 8)
                 if saved {
                     SoftButton(L("Remove")) {
-                        AIKey.remove(LiveInterpreter.service)
+                        GoogleKey.remove()
                         model.objectWillChange.send()
                     }
                 } else {
@@ -107,7 +120,7 @@ struct GoogleKeyRow: View {
 
     private func save() {
         let key = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, AIKey.save(key, LiveInterpreter.service) else { return }
+        guard !key.isEmpty, GoogleKey.save(key) else { return }
         draft = ""
         model.speakFromChanged()
     }

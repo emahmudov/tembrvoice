@@ -10,7 +10,7 @@ The second beta of Tembr, a macOS menu bar app for calls between people who spea
 - **Your choice of voice**: the other side hears a male voice, a female voice, or a voice like yours.
 - **English language names** everywhere in the app.
 - **Security hardening**: the hardened runtime, a BlackHole install that is checked again just before it runs, debug commands that need a token, and logs only you can read.
-- **Fixes**, among them Azerbaijani recognition after an untranslated press, Write in on a slow connection or after its daily limit, and dictation in Slack and other Electron apps. The full list is in [CHANGELOG.md](https://github.com/emahmudov/tembrvoice/blob/main/CHANGELOG.md).
+- **Fixes**, among them Azerbaijani recognition after a press that was not translated, and a translation that played late after a failed output restart. The full list is in [CHANGELOG.md](https://github.com/emahmudov/tembrvoice/blob/main/CHANGELOG.md).
 
 ## Download
 
@@ -31,7 +31,7 @@ Why: 0.1.0 kept its permissions in a way that another app calling itself Tembr c
 
 ## Known limits
 
-- Tembr is not notarized by Apple yet. macOS asks you to allow it once in System Settings, and until it is notarized each new version may ask for the permissions again. If a permission shows Tembr turned on but the feature does nothing, select Tembr in that list in System Settings, click −, and allow it again.
+- Tembr is not notarized by Apple yet. macOS asks you to allow it once in System Settings, and until it is notarized, each new version asks for the permissions again. If a permission shows Tembr turned on but the feature does nothing, select Tembr in that list in System Settings, click −, and allow it again.
 - On a free Google key, Write in has a daily limit. Once it is used up, the text comes in the language you spoke until Google resets the limit at midnight Pacific time. A key with billing turned on has a higher limit, and Write in works again within half an hour after you turn billing on.
 - On a free key, Google may use your audio to improve its products. For confidential calls, use a key with billing turned on.
 - Google's live translation is not offered in every country; it does not work in Russia or Belarus.

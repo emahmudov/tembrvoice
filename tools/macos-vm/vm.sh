@@ -9,6 +9,7 @@ APP=Tembr
 IMAGE=ghcr.io/cirruslabs/macos-sonoma-vanilla:14.4.1
 KEY="$HOME/VMs/mac_key"
 SHARE="$HOME/VMs/share"
+LOG='$HOME/Library/Logs/Tembr Dev/Tembr.log'
 ip() { "$TART" ip "$NAME"; }
 run() { ssh -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "admin@$(ip)" "$@"; }
 
@@ -42,11 +43,11 @@ deploy)
   rm -f "$SHARE"/tembr-*.tgz
   tar -czf "$SHARE/$n" -C "$repo/build" "$APP.app"
   run "pkill -x $APP || true; sleep 1; rm -rf /Applications/$APP.app; tar -xzf '/Volumes/My Shared Files/share/$n' -C /Applications
-    : > /tmp/tembr-dev-debug.log; open /Applications/$APP.app; sleep 5; pgrep -lx $APP"
+    [ ! -f \"$LOG\" ] || : > \"$LOG\"; open /Applications/$APP.app; sleep 5; pgrep -lx $APP"
   ;;
 listen)
-  run "~/bin/lsctl stop; sleep 1; : > /tmp/tembr-dev-debug.log; ~/bin/lsctl start; sleep 3
-    afplay '/Volumes/My Shared Files/share/$2'; sleep ${3:-8}; grep -v level /tmp/tembr-dev-debug.log | cut -c1-200"
+  run "~/bin/lsctl stop; sleep 1; [ ! -f \"$LOG\" ] || : > \"$LOG\"; ~/bin/lsctl start; sleep 3
+    afplay '/Volumes/My Shared Files/share/$2'; sleep ${3:-8}; grep -v level \"$LOG\" | cut -c1-200"
   ;;
 ssh) shift; run "$@" ;;
 stop) pkill -f "ssh -N -i $KEY" || true; "$TART" stop "$NAME" ;;

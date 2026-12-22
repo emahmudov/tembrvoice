@@ -2747,6 +2747,7 @@ struct AppMain {
                 exit(1)
             }
         }
+        if !DevBuild.isDev { LaunchArguments.dropSettings() }
         UserDefaults.standard.register(defaults: ["NSFullScreenMenuItemEverywhere": false])
         MainActor.assumeIsolated {
             let app = NSApplication.shared

@@ -14,6 +14,8 @@ struct DebugReply {
 
     static func carriesText(dev: Bool = DevBuild.isDev, debug: Bool) -> Bool { dev && debug }
 
+    static func logsText(dev: Bool = DevBuild.isDev, debug: Bool, diagnostics: Bool) -> Bool { dev ? debug : diagnostics }
+
     func json() -> String {
         var lines = Array(log.suffix(Self.maxLogLines))
         while lines.reduce(0, { $0 + $1.utf8.count }) > Self.maxLogBytes, !lines.isEmpty { lines.removeFirst() }

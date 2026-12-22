@@ -46,7 +46,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
 
     private func sample(silentFor silent: Double) {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
-        let path = DevBuild.logPath.replacingOccurrences(of: ".log", with: "-hang-\(stamp).txt")
+        let path = URL(fileURLWithPath: DevBuild.logPath).deletingPathExtension().path + "-hang-\(stamp).txt"
         debugLog(String(format: "watchdog: main thread stuck %.1f s, sampling to %@", silent, path))
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
@@ -56,6 +56,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
         do {
             try p.run()
             p.waitUntilExit()
+            chmod(path, 0o600)
             debugLog("watchdog: sample \(p.terminationStatus == 0 ? "written" : "failed (\(p.terminationStatus))")")
         } catch {
             debugLog("watchdog: sample failed to start: \(error)")

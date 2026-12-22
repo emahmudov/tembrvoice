@@ -51,7 +51,9 @@ SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk scripts/test.sh
 
 ## Debug tools
 
-A dev build accepts debug commands on the distributed notification `com.tembrvoice.debug`: build the client with `swiftc -O tools/lsctl.swift -o tools/lsctl`, then run, for example, `tools/lsctl state`. The full list of commands is the `switch` in `AppModel.debugCommand`, and the log is `/tmp/tembr-dev-debug.log`. A release build listens only when the hidden `debug` default is on, and even then it answers only the commands that read state (`AppModel.releaseDebugCommands`) and keeps the words of the call out of its replies.
+A dev build accepts debug commands on the distributed notification `com.tembrvoice.debug`: build the client with `swiftc -O tools/lsctl.swift -o tools/lsctl`, then run, for example, `tools/lsctl state`. The full list of commands is the `switch` in `AppModel.debugCommand`. The log is `~/Library/Logs/Tembr Dev/Tembr.log` (`Tembr-<channel>.log` when started with `TEMBR_DEBUG_CHANNEL=<channel>`), readable only by you and moved to `Tembr.old.log` at launch once it is over 5 MB.
+
+A release build listens only when the hidden `debug` default is on (`defaults write com.tembrvoice.mac debug -bool true`; release builds ignore settings given as launch arguments), and even then it answers only the commands that read state (`AppModel.releaseDebugCommands`) and keeps the words of the call out of its replies. Its log, `~/Library/Logs/Tembr/Tembr.log`, holds call text only while the hidden `diagnostics` default is on.
 
 ## Licence
 

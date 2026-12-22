@@ -205,7 +205,9 @@ struct FirstRunView: View {
     @ViewBuilder private var soundTest: some View {
         switch testPart {
         case .mic:
-            title("Let Tembr hear you", "Tembr listens to your microphone while you hold \(TalkKeyName.long(settings.talkKey)), and during calls that use BlackHole 2ch, to pass your voice on.")
+            title("Let Tembr hear you", settings.passVoice
+                  ? "Tembr listens to your microphone while you hold \(TalkKeyName.long(settings.talkKey)), and during calls that use BlackHole 2ch, to pass your voice on."
+                  : "Tembr listens to your microphone while you hold \(TalkKeyName.long(settings.talkKey)).")
             permissionCard(icon: "mic", name: "Microphone",
                            text: model.micStatus == .denied ? "It is turned off. Turn on Tembr under Privacy & Security, Microphone."
                                                             : "macOS will ask you to allow it.")
@@ -262,7 +264,11 @@ struct FirstRunView: View {
             VStack(alignment: .leading, spacing: 4) {
                 (Text("Last step: in your call app, choose ") + Text("BlackHole 2ch").foregroundColor(Tone.themText) + Text(" as the microphone."))
                     .font(.system(size: 14, weight: .semibold))
-                Text("In Zoom, Teams, Meet or another call app, open the microphone menu and pick BlackHole 2ch once, and keep it for the whole call. While you hold \(TalkKeyName.short(settings.talkKey)), the call hears the translation instead of your voice; when it ends, it hears you again. Keep Tembr open while you talk. Tembr tells you in the menu bar when your call app has picked it.")
+                Text("In Zoom, Teams, Meet or another call app, open the microphone menu and pick BlackHole 2ch once, and keep it for the whole call. "
+                     + (settings.passVoice
+                        ? "While you hold \(TalkKeyName.short(settings.talkKey)), the call hears the translation instead of your voice; when the translation ends, the call hears you again. "
+                        : "While you hold \(TalkKeyName.short(settings.talkKey)), the call hears the translation, and between translations it hears silence. ")
+                     + "Keep Tembr open while you talk. Tembr tells you in the menu bar when your call app has picked it.")
                     .font(.system(size: 12.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

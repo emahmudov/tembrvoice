@@ -15,12 +15,28 @@ struct TembrSettingsView: View {
 
     private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
+    static let microphonesID = "microphones"
+
     var body: some View {
+        ScrollViewReader { proxy in
+            form
+                .onAppear { scroll(proxy) }
+                .onChange(of: model.settingsScroll) { _, _ in scroll(proxy) }
+        }
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy) {
+        guard let id = model.settingsScroll else { return }
+        model.settingsScroll = nil
+        DispatchQueue.main.async { proxy.scrollTo(id, anchor: .top) }
+    }
+
+    private var form: some View {
         Form {
             languages
             subtitles
             googleKey
-            microphones
+            microphones.id(Self.microphonesID)
             words
             transcripts
             key
@@ -216,7 +232,7 @@ struct TembrSettingsView: View {
         } header: {
             Text("Microphones")
         } footer: {
-            Note("Call apps show up here while they use a microphone, and other apps while they use BlackHole 2ch.")
+            Note("Call apps show up here while they use a microphone, and most other apps while they use BlackHole 2ch.")
         }
     }
 
@@ -226,7 +242,10 @@ struct TembrSettingsView: View {
 
     private func usage(_ user: MicUser) -> String {
         switch user.state {
-        case .virtualMic: CallApps.isRecorder(user.bundleID) ? "Uses BlackHole 2ch. Tembr doesn't pass your voice to this app." : "Uses BlackHole 2ch"
+        case .virtualMic where CallApps.isRecorder(user.bundleID):
+            model.forwardingTo != nil ? "Uses BlackHole 2ch. It hears your voice too while your call does."
+                : "Uses BlackHole 2ch. Tembr doesn't open your microphone for it."
+        case .virtualMic: model.forwardingTo != nil ? "Uses BlackHole 2ch. It hears your own voice between translations." : "Uses BlackHole 2ch"
         case .otherMic(let mic): mic.isEmpty ? "Uses another microphone, so the other side can't hear Tembr." : "Uses \(mic), so the other side can't hear Tembr."
         case .idle: ""
         }

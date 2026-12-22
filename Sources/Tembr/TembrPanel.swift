@@ -274,12 +274,13 @@ struct TembrPanel: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "waveform").font(.system(size: 13)).foregroundStyle(Tone.youText).padding(.top, 1)
             VStack(alignment: .leading, spacing: 8) {
-                Text("New: between translations, the call now hears your own voice. Turn it off in Settings.")
+                Text("New: between translations, the call now hears your own voice. Turn it off in Settings › Microphones › Pass my voice to the call.")
                     .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     Button("OK") { model.dismissForwardNotice() }
                     Button("Settings…") {
                         model.dismissForwardNotice()
+                        model.settingsScroll = TembrSettingsView.microphonesID
                         model.openSettings()
                     }
                     .buttonStyle(.borderless)

@@ -97,6 +97,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var voicePending: Set<String> = []
     @Published var liveTranslation = ""
     @Published var callGuide: CallGuide?
+    @Published var settingsScroll: String?
     @Published var subtitleChoice = false
     @Published var macPair = MacTranslation.Pair.unsupported
     @Published var macDownload: MacDownload?
@@ -2522,8 +2523,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             NSApp.activate()
             let mic = model.virtualMic?.name ?? "BlackHole 2ch"
             let alert = NSAlert()
-            alert.messageText = "Quit Tembr during your call?"
-            alert.informativeText = "\(call.name) uses \(mic) as its microphone. If Tembr quits, the other side hears silence until you choose your usual microphone in \(call.name)."
+            alert.messageText = "Quit Tembr while \(call.name) uses \(mic)?"
+            alert.informativeText = "If Tembr quits, \(call.name) hears silence until you choose your usual microphone there."
             alert.addButton(withTitle: "Keep Tembr Open")
             alert.addButton(withTitle: "Quit Anyway")
             let quit = alert.runModal() == .alertSecondButtonReturn

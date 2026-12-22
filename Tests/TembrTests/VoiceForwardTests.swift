@@ -436,6 +436,27 @@ import Testing
         }
     }
 
+    @Test func onlyPeopleWhoSetUpBeforeThisVersionSeeTheNoticeOnce() throws {
+        let name = "tembr-notice-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(ForwardNotice.pending(setupDone: true, defaults))
+        #expect(ForwardNotice.pending(setupDone: true, defaults))
+        ForwardNotice.dismiss(defaults)
+        #expect(!ForwardNotice.pending(setupDone: true, defaults))
+
+        let fresh = "tembr-notice-test-\(UUID().uuidString)"
+        let newUser = try #require(UserDefaults(suiteName: fresh))
+        defer { newUser.removePersistentDomain(forName: fresh) }
+        #expect(!ForwardNotice.pending(setupDone: false, newUser))
+        #expect(!ForwardNotice.pending(setupDone: true, newUser))
+    }
+
+    @Test func turningOffPassMyVoiceStopsForwarding() {
+        #expect(!VoiceForward.wanted(callHears: true, mode: .off, handsFree: false, micAllowed: true))
+        #expect(VoiceForward.wanted(callHears: true, mode: .auto, handsFree: false, micAllowed: true))
+    }
+
     @Test func audioBuffersStayNearFiveMillisecondsAtAnyRate() {
         #expect(VoiceForwarder.ioFrames(at: 48_000) == 256)
         #expect(VoiceForwarder.ioFrames(at: 44_100) == 235)

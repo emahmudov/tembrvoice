@@ -165,9 +165,20 @@ struct TembrSettingsView: View {
             } label: {
                 Label {
                     Text("Your microphone")
-                    Text("Tembr hears you through it while you hold \(TalkKeyName.short(settings.talkKey)), and passes your voice on to calls that use BlackHole 2ch.")
+                    Text(settings.passVoice
+                         ? "Tembr hears you through it while you hold \(TalkKeyName.short(settings.talkKey)), and passes your voice on to calls that use BlackHole 2ch."
+                         : "Tembr hears you through it while you hold \(TalkKeyName.short(settings.talkKey)).")
                 } icon: {
                     Image(systemName: "mic").foregroundStyle(Tone.youText)
+                }
+            }
+            Toggle(isOn: $settings.passVoice) {
+                Label {
+                    Text("Pass my voice to the call")
+                    Text(settings.passVoice ? "Between translations, the call hears your own voice through BlackHole 2ch."
+                         : "Off: between translations, the call hears silence.")
+                } icon: {
+                    Image(systemName: "waveform").foregroundStyle(Tone.youText)
                 }
             }
             LabeledContent {
@@ -310,8 +321,12 @@ struct TembrSettingsView: View {
         } header: {
             Text("Privacy")
         } footer: {
-            Note("While you hold \(TalkKeyName.short(settings.talkKey)), your voice goes from this Mac to Google for translation. When you don't, it goes only to your call, through BlackHole 2ch. \(subtitlePrivacy) Tembr has no server that receives either.")
+            Note("While you hold \(TalkKeyName.short(settings.talkKey)), your voice goes from this Mac to Google for translation. \(forwardPrivacy)\(subtitlePrivacy) Tembr has no server that receives either.")
         }
+    }
+
+    private var forwardPrivacy: String {
+        settings.passVoice ? "During a call, when you don't hold it, your voice goes only to the apps that use BlackHole 2ch as their microphone, such as your call app. " : ""
     }
 
     private var subtitlePrivacy: String {
@@ -603,14 +618,14 @@ struct CallGuideSheet: View {
         case "us.zoom.xos":
             ["In the meeting, click the arrow next to the microphone button.",
              "Under Select a microphone, click BlackHole 2ch.",
-             "If the translation sounds unclear, turn off automatic microphone volume and noise suppression in Zoom's audio settings."]
+             "If the translation sounds unclear, turn off automatic microphone volume and set background noise suppression to Low in Zoom's audio settings. This also changes how your own voice sounds."]
         case _ where Self.browsers.contains(guide.bundleID):
             ["In the meeting page, open the audio settings.",
              "Choose BlackHole 2ch as the microphone."]
         default:
             ["In \(guide.name), open the audio or device settings.",
              "Choose BlackHole 2ch as the microphone.",
-             "If the translation sounds unclear, turn off noise suppression there."]
+             "If the translation sounds unclear, turn noise suppression down there. This also changes how your own voice sounds."]
         }
     }
 
@@ -619,7 +634,9 @@ struct CallGuideSheet: View {
             Text("Choose BlackHole 2ch in \(guide.name)").font(.system(size: 15, weight: .semibold))
             Text((guide.mic.isEmpty ? "\(guide.name) is using another microphone, so the other side never hears the translation."
                   : "\(guide.name) is using \(guide.mic), so the other side never hears the translation.")
-                 + " Choose BlackHole 2ch once: they still hear your own voice, and the translation while you hold the key.")
+                 + (model.settings.passVoice
+                    ? " Choose BlackHole 2ch once and keep it: while you hold the key, they hear the translation instead of your voice, and when it ends they hear you again."
+                    : " Choose BlackHole 2ch once and keep it: they hear the translation when you hold the key, and silence between translations."))
                 .font(.system(size: 12.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 9) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { i, step in

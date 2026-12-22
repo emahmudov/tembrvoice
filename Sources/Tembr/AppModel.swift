@@ -43,6 +43,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var forwardingTo: String?
     var forwardWatch = ForwardWatch()
     var forwardApp: String?
+    @Published private(set) var forwardNotice = ForwardNotice.pending(setupDone: UserDefaults.standard.bool(forKey: "setupDone"))
+    private var passVoiceSetting: AnyCancellable?
     @Published var voicePickerOpen = false
     @Published var aiModelsOpen = false
 
@@ -218,6 +220,10 @@ final class AppModel: ObservableObject {
                     }
                 }
             }
+        speak.forwardMode = settings.passVoice ? .auto : .off
+        passVoiceSetting = settings.$passVoice.dropFirst().sink { [weak self] on in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.passVoiceChanged(on) } }
+        }
         speakerSetting = settings.$speakerVoices.sink { [weak self] on in
             TranscriptExport.voices = on
             self?.listen.router.setVoiceCapture(on)
@@ -560,6 +566,19 @@ final class AppModel: ObservableObject {
     func updateForwardingTo() {
         let to = speak.forwarding ? forwardApp ?? "" : nil
         if to != forwardingTo { forwardingTo = to }
+    }
+
+    private func passVoiceChanged(_ on: Bool) {
+        speak.forwardMode = on ? .auto : .off
+        debugLog("voice forward: pass my voice \(on ? "on" : "off")")
+        refreshForward()
+        dismissForwardNotice()
+    }
+
+    func dismissForwardNotice() {
+        guard forwardNotice else { return }
+        forwardNotice = false
+        ForwardNotice.dismiss()
     }
 
     func showMicGuide(_ user: MicUser) {
@@ -2265,6 +2284,7 @@ final class AppModel: ObservableObject {
             let kv = arg.split(separator: "=", maxSplits: 1).map(String.init)
             guard kv.count == 2, let seconds = Double(kv[0]) else { return debugFail("forwardRecord: use seconds=path", code: "bad_arg") }
             Task { await recordVirtualMic(seconds: seconds, to: kv[1]) }
+        case "forwardNotice": forwardNotice = arg != "off"
         case "forwardTone": speak.forwarder.testTone = arg != "off"
         case "forwardPause": speak.pauseForward(ForwardPause(arg.isEmpty ? "debug" : arg))
         case "forwardResume": speak.resumeForward(ForwardPause(arg.isEmpty ? "debug" : arg))

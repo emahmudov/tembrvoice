@@ -96,6 +96,7 @@ extension AppModel {
     }
 
     func hideUnfinishedFeatures() {
+        if settings.speakHandsFree { settings.speakHandsFree = false }
         if settings.displayMode == "notes" { settings.displayMode = "bar" }
         if settings.listenSource != "system" { settings.listenSource = "system" }
         if settings.speakerVoices { settings.speakerVoices = false }
@@ -160,6 +161,7 @@ struct TembrPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             pair
+            if model.forwardNotice { voiceNotice.padding(.top, 12) }
             state.padding(.top, 14)
             if settings.speakEnabled, model.interpretIssue == nil { lastSentence }
             subtitles
@@ -252,7 +254,7 @@ struct TembrPanel: View {
                 default:
                     if let app = model.forwardingApp ?? model.hearingApp {
                         Label {
-                            Text(model.forwardingTo != nil ? "\(app) hears your voice. While you hold the key, it hears the translation."
+                            Text(model.forwardingTo != nil ? "\(app) hears your own voice between translations."
                                  : "\(app) hears the translation")
                         } icon: {
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(Tone.ok)
@@ -266,6 +268,29 @@ struct TembrPanel: View {
         .font(.system(size: 12))
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var voiceNotice: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "waveform").font(.system(size: 13)).foregroundStyle(Tone.youText).padding(.top, 1)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("New: between translations, the call now hears your own voice. Turn it off in Settings.")
+                    .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button("OK") { model.dismissForwardNotice() }
+                    Button("Settings…") {
+                        model.dismissForwardNotice()
+                        model.openSettings()
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .controlSize(.small)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Tone.you.opacity(0.1)))
+        .accessibilityElement(children: .contain)
     }
 
     private var lastSentence: some View {

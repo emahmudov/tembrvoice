@@ -87,6 +87,17 @@ struct VoiceQueue: Equatable {
     mutating func flush() { until = .distantPast }
 }
 
+enum ForwardNotice {
+    static let key = "forwardNoticeDone"
+
+    static func pending(setupDone: Bool, _ defaults: UserDefaults = .standard) -> Bool {
+        if defaults.object(forKey: key) == nil, !setupDone { defaults.set(true, forKey: key) }
+        return setupDone && !defaults.bool(forKey: key)
+    }
+
+    static func dismiss(_ defaults: UserDefaults = .standard) { defaults.set(true, forKey: key) }
+}
+
 struct ForwardWatch {
     static let hold: TimeInterval = 5
     private(set) var on = false

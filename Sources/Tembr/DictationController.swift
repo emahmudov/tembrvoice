@@ -300,6 +300,7 @@ final class Dictation: ObservableObject {
     private var lastOtherApp: NSRunningApplication?
     private var activation: NSObjectProtocol?
     private var keySaved: NSObjectProtocol?
+    private var woke: NSObjectProtocol?
     lazy var inserter = TextInserter(focus: SystemFocus(), board: SystemPasteboard())
 
     static let toldKey = "dictationWriteInToldOn"
@@ -340,6 +341,12 @@ final class Dictation: ObservableObject {
         }
         keySaved = NotificationCenter.default.addObserver(forName: GoogleKey.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.keyChanged() }
+        }
+        woke = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refresh()
+                self?.watchPause()
+            }
         }
     }
 

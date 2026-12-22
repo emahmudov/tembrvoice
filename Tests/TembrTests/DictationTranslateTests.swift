@@ -467,6 +467,58 @@ final class TryLog: @unchecked Sendable {
         #expect(DictationTranslation.Quota.retry(after: minute, at: now) == minute.until)
     }
 
+    @Test func aClockThatWentBackDoesNotKeepWriteInPaused() throws {
+        let name = "quota-\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        let now = Date(timeIntervalSince1970: 1_797_951_924)
+        let ahead = now.addingTimeInterval(86_400)
+        let daily = DictationTranslation.Limit(until: DictationTranslation.dailyReset(after: ahead), daily: true, free: true)
+        let quota = DictationTranslation.Quota(store: store, now: ahead)
+        quota.mark(DictationTranslation.model, daily, at: ahead)
+        quota.mark(DictationTranslation.backup, daily, at: ahead)
+        #expect(quota.paused(at: ahead) == daily)
+
+        #expect(DictationTranslation.Quota(store: store, now: now).paused(at: now) == nil)
+        #expect(store.data(forKey: DictationTranslation.quotaKey) == nil)
+        #expect(quota.unavailable(at: now) == nil)
+        #expect(quota.out(at: now).isEmpty)
+        #expect(quota.paused(at: now) == nil)
+
+        let hours = now.addingTimeInterval(2 * 3_600)
+        let later = DictationTranslation.Limit(until: hours.addingTimeInterval(4 * 3_600), daily: true, free: true)
+        quota.mark(DictationTranslation.model, later, at: hours)
+        quota.mark(DictationTranslation.backup, later, at: hours)
+        #expect(quota.unavailable(at: now) == later)
+        #expect(quota.out(at: now.addingTimeInterval(DictationTranslation.dailyRetry - 1)) == Set(DictationTranslation.models))
+        #expect(quota.out(at: now.addingTimeInterval(DictationTranslation.dailyRetry + 1)).isEmpty)
+        #expect(quota.paused(at: now.addingTimeInterval(DictationTranslation.dailyRetry + 1)) == later)
+
+        quota.mark(DictationTranslation.model, .init(until: now.addingTimeInterval(86_400)), at: now)
+        quota.mark(DictationTranslation.backup, .init(until: now.addingTimeInterval(DictationTranslation.Quota.furthest + 60)), at: now)
+        #expect(quota.out(at: now) == [DictationTranslation.model])
+    }
+
+    @Test func aLimitAnsweredAfterAKeyWasSavedIsNotKept() async {
+        TranslateStub.reset(["first": .init(delay: 0.2, status: 429, text: "", body: Self.dailyLimit),
+                             "second": .init(delay: 0.2, status: 429, text: "", body: Self.dailyLimit)])
+        let quota = DictationTranslation.Quota()
+        let started = quota.epoch
+        let run = Task { await outcome(quota: quota) }
+        try? await Task.sleep(for: .milliseconds(80))
+        quota.reset()
+        #expect(quota.epoch == started + 1)
+        #expect(await run.value == .failed)
+        #expect(TranslateStub.calls.count == 2)
+        #expect(quota.out(at: Date()).isEmpty && quota.paused(at: Date()) == nil)
+
+        TranslateStub.reset(["first": .init(delay: 0.01, status: 429, text: "", body: Self.dailyLimit),
+                             "second": .init(delay: 0.01, status: 429, text: "", body: Self.dailyLimit)])
+        let again = await outcome(quota: quota)
+        guard case .quota(let limit) = again else { Issue.record("expected the quota outcome, got \(again)"); return }
+        #expect(quota.paused(at: Date()) == limit)
+    }
+
     @Test func halfAnHourAfterADailyLimitGoogleIsAskedAgainAndAnAnswerEndsThePause() async {
         TranslateStub.reset(["first": .init(delay: 0.01, status: 200, text: "Hello."), "second": .init(delay: 0.01, status: 200, text: "Hi.")])
         let quota = DictationTranslation.Quota()

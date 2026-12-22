@@ -924,6 +924,23 @@ final class DictationRig {
         #expect(rig.dictation.writeInPaused == nil)
     }
 
+    @Test func aPauseThatEndsWhileTheMacSleepsClearsWhenItWakes() async {
+        let rig = DictationRig()
+        rig.settings.writeIn = "en"
+        let limit = DictationTranslation.Limit(until: rig.now.addingTimeInterval(3_600))
+        rig.dictation.translate = { _, _, _, _ in .quota(limit) }
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Salam.", language: "az")
+        #expect(rig.dictation.writeInPaused == limit)
+        rig.now = rig.now.addingTimeInterval(3_601)
+        await rig.settle()
+        #expect(rig.dictation.writeInPaused == limit)
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        await rig.settle()
+        #expect(rig.dictation.writeInPaused == nil)
+    }
+
     @Test func onlyAFreeKeyIsToldAboutBilling() {
         let now = Date(timeIntervalSince1970: 1_797_951_924)
         let until = DictationTranslation.dailyReset(after: now)

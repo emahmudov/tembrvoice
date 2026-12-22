@@ -334,47 +334,61 @@ enum DictationTranslation {
             var retry: Date
         }
 
+        static let furthest = 90_000.0
+
         private let lock = NSLock()
         private let store: UserDefaults?
         private let storeKey: String
         private var spent: [String: Mark] = [:]
+        private var resets = 0
 
         init(store: UserDefaults? = nil, key: String = DictationTranslation.quotaKey, now: Date = Date()) {
             self.store = store
             storeKey = key
             guard let data = store?.data(forKey: key), let saved = try? JSONDecoder().decode([String: Mark].self, from: data) else { return }
             spent = saved.filter { $0.value.limit.until > now }
+            believe(at: now)
         }
 
         static func retry(after limit: Limit, at now: Date) -> Date {
             limit.daily ? min(limit.until, now.addingTimeInterval(DictationTranslation.dailyRetry)) : limit.until
         }
 
-        func mark(_ model: String, _ limit: Limit, at now: Date = Date()) {
+        var epoch: Int { lock.withLock { resets } }
+
+        func mark(_ model: String, _ limit: Limit, at now: Date = Date(), epoch: Int? = nil) {
             lock.withLock {
+                guard (epoch ?? resets) == resets else { return }
                 spent[model] = Mark(limit: limit, retry: Self.retry(after: limit, at: now))
                 save()
             }
         }
 
-        func clear(_ model: String) {
+        func clear(_ model: String, epoch: Int? = nil) {
             lock.withLock {
-                guard spent.removeValue(forKey: model) != nil else { return }
+                guard (epoch ?? resets) == resets, spent.removeValue(forKey: model) != nil else { return }
                 save()
             }
         }
 
         func reset() {
             lock.withLock {
+                resets += 1
                 spent = [:]
                 save()
             }
         }
 
-        func out(at now: Date) -> Set<String> { lock.withLock { Set(spent.filter { $0.value.retry > now }.keys) } }
+        func out(at now: Date) -> Set<String> {
+            lock.withLock {
+                believe(at: now)
+                return Set(spent.filter { $0.value.retry > now }.keys)
+            }
+        }
 
         func unavailable(at now: Date, models: [String] = DictationTranslation.models) -> Limit? {
             lock.withLock {
+                believe(at: now)
                 let resting = models.compactMap { spent[$0] }.filter { $0.retry > now }
                 guard !models.isEmpty, resting.count == models.count else { return nil }
                 return resting.map(\.limit).min { $0.until < $1.until }
@@ -383,10 +397,25 @@ enum DictationTranslation {
 
         func paused(at now: Date, models: [String] = DictationTranslation.models) -> Limit? {
             lock.withLock {
+                believe(at: now)
                 let limits = models.compactMap { spent[$0]?.limit }.filter { $0.until > now }
                 guard !models.isEmpty, limits.count == models.count else { return nil }
                 return limits.min { $0.until < $1.until }
             }
+        }
+
+        private func believe(at now: Date) {
+            var changed = false
+            for (model, mark) in spent {
+                if mark.limit.until.timeIntervalSince(now) > Self.furthest {
+                    spent.removeValue(forKey: model)
+                    changed = true
+                } else if mark.limit.daily, mark.retry.timeIntervalSince(now) > DictationTranslation.dailyRetry {
+                    spent[model]?.retry = now.addingTimeInterval(DictationTranslation.dailyRetry)
+                    changed = true
+                }
+            }
+            if changed { save() }
         }
 
         private func save() {
@@ -685,12 +714,13 @@ enum DictationTranslation {
                                 trouble: Trouble = DictationTranslation.trouble,
                                 quota: Quota = DictationTranslation.quota) async -> [Attempt] {
         let started = Date()
+        let epoch = quota.epoch
         let plan = tries(text, to: code, key: key, session: session, backupSession: backupSession, retrySession: retrySession,
                          race: trouble.racing(at: started), timing: timing, mustChange: mustChange(text, from: spoken, to: code),
                          out: quota.out(at: started))
         let tried = await hedged(plan, deadline: timing.deadline)
         for a in tried {
-            if let limit = a.limit { quota.mark(a.model, limit) } else if a.text != nil || a.same { quota.clear(a.model) }
+            if let limit = a.limit { quota.mark(a.model, limit, epoch: epoch) } else if a.text != nil || a.same { quota.clear(a.model, epoch: epoch) }
         }
         guard plan.first?.model == model, !Task.isCancelled else { return tried }
         let first = tried.first { $0.step == 0 }

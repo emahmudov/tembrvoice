@@ -796,7 +796,7 @@ final class LaterFake {
     }
 
     @Test func messagesForCopiedTextSayWhatToDo() {
-        for reason in [InsertPlan.KeepReason.noPermission, .nothingFocused, .notText, .moved, .secureInput, .notTaken, .heldTooLong, .remote] {
+        for reason in [InsertPlan.KeepReason.noPermission, .nothingFocused, .notText, .moved, .secureInput, .notTaken, .heldTooLong, .remote, .notFront] {
             #expect(Dictation.copiedMessage(reason).contains("⌘V"))
             #expect(Dictation.copiedMessage(reason).count <= 120)
         }

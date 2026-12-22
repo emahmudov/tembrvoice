@@ -102,6 +102,7 @@ final class DictationRig {
         dictation.pickMicrophone = { OutputDevice(id: 1, uid: "test-mic", name: "Test Mic") }
         dictation.secureInput = { false }
         dictation.warm = { _ in }
+        dictation.writeInLimit = { nil }
         dictation.tail = 0.01
         dictation.openAfter = 0.01
         dictation.pasteLastAfter = 0.01
@@ -401,7 +402,7 @@ final class DictationRig {
         var detected: [String?] = []
         rig.dictation.translate = { text, spoken, target, _ in
             detected.append(spoken)
-            return "[\(target)] \(text)"
+            return .translated("[\(target)] \(text)")
         }
         await rig.hold()
         await rig.release()
@@ -467,14 +468,29 @@ final class DictationRig {
                                                       attributes: [.font: font])
             return Int((box.height / line).rounded())
         }
-        var notices = [InsertPlan.KeepReason.noPermission, .nothingFocused, .notText, .moved, .secureInput, .notTaken, .heldTooLong, .remote]
-            .map(Dictation.copiedMessage)
+        let reasons = [InsertPlan.KeepReason.noPermission, .nothingFocused, .notText, .moved, .secureInput, .notTaken, .heldTooLong, .remote, .notFront]
+        var notices: [String] = []
+        for pane in ["Accessibility", "Device Control and Data Access", "System & App Protection Override"] {
+            notices += reasons.map { Dictation.copiedMessage($0, pane: pane) }
+            notices += reasons.map { Dictation.notTranslated + Dictation.copiedMessage($0, pane: pane) }
+        }
         for reason in [nil, "HTTP 401", "HTTP 429", "User location is not supported for the API use.", DictationTrouble.noAnswer, "The network connection was lost."] {
             notices += [DictationTrouble.message(reason, kept: true), DictationTrouble.message(reason, kept: false)]
         }
         notices += [Dictation.talkKeyHeld, Dictation.untranslated, Dictation.untranslated + " It also stays on your clipboard.", Dictation.passwordField,
                     Dictation.micDenied, Dictation.roughCopied(retry: true), Dictation.roughCopied(retry: false), DictationPill.silentText,
                     "Tembr couldn't open MacBook Pro Microphone. Check it in System Settings, Sound."]
+        var pacific = Calendar(identifier: .gregorian)
+        pacific.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let now = Date(timeIntervalSince1970: 1_797_951_924)
+        for until in [now.addingTimeInterval(30), now.addingTimeInterval(3_600), DictationTranslation.dailyReset(after: now)] {
+            for (daily, free) in [(true, true), (true, false), (false, false)] {
+                let note = Dictation.Untranslated.limit(.init(until: until, daily: daily, free: free))
+                notices += [Dictation.untranslatedNote(note, now: now, full: true, calendar: pacific),
+                            Dictation.untranslatedNote(note, now: now, full: false, calendar: pacific),
+                            Dictation.untranslatedNote(note, now: now, full: false, calendar: pacific) + " It also stays on your clipboard."]
+            }
+        }
         for notice in notices { #expect(lines(notice) <= 2, "\(notice)") }
         #expect(DictationTrouble.message("HTTP 403", kept: true) == "Google didn't accept your key. Replace it in Settings, then choose Try again in the menu bar.")
     }
@@ -691,6 +707,152 @@ final class DictationRig {
         #expect(ClipboardAsk.next(behavior: 3, holds: .other) == .openSettings)
         #expect(ClipboardAsk.next(behavior: 0, holds: .other) == .read)
         #expect(ClipboardAsk.next(behavior: 0, holds: .nothing) == .copyFirst)
+    }
+
+    @Test func aStaleTranslationAfterTurningOffAndOnLeavesTheNextDictationAlone() async {
+        let rig = DictationRig()
+        rig.settings.writeIn = "en"
+        let calls = EventLog()
+        rig.dictation.translate = { text, _, _, _ in
+            calls.add(text)
+            let wait = calls.all.count == 1 ? 0.4 : 0.9
+            await withCheckedContinuation { (resume: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { resume.resume() }
+            }
+            return .translated("[en] \(text)")
+        }
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Birinci.", language: "az")
+        rig.dictation.setEnabled(false)
+        rig.dictation.setEnabled(true)
+        await rig.hold()
+        await rig.release()
+        await rig.answer("İkinci.", language: "az")
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(calls.all == ["Birinci.", "İkinci."])
+        #expect(rig.dictation.phase == .translating)
+        rig.dictation.keyDown()
+        #expect(!rig.dictation.holding)
+        try? await Task.sleep(for: .milliseconds(700))
+        #expect(rig.focus.typed == [" [en] İkinci."])
+        #expect(rig.dictation.lastText == "[en] İkinci.")
+        #expect(rig.dictation.phase == .idle)
+    }
+
+    @Test func turningOffStopsTheTranslation() async {
+        let rig = DictationRig()
+        rig.settings.writeIn = "en"
+        let log = EventLog()
+        rig.dictation.translate = { _, _, _, _ in
+            try? await Task.sleep(for: .seconds(3))
+            log.add(Task.isCancelled ? "cancelled" : "finished")
+            return .failed
+        }
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Salam.", language: "az")
+        rig.dictation.setEnabled(false)
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(log.all == ["cancelled"])
+        #expect(rig.focus.typed.isEmpty)
+        #expect(rig.dictation.phase == .idle)
+    }
+
+    @Test func aUsedUpLimitIsExplainedOnceAndThenNotedBriefly() async {
+        let rig = DictationRig()
+        rig.settings.writeIn = "en"
+        let limit = DictationTranslation.Limit(until: rig.now.addingTimeInterval(4 * 3_600), daily: true, free: true)
+        rig.dictation.translate = { _, _, _, _ in .quota(limit) }
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Salam.", language: "az")
+        #expect(rig.focus.typed == [" Salam."])
+        #expect(rig.notice == Dictation.untranslatedNote(.limit(limit), now: rig.now, full: true))
+        #expect(rig.notice.contains("free Google key") && rig.notice.contains("daily limit"))
+        #expect(rig.dictation.writeInPaused == limit)
+
+        await rig.hold()
+        rig.dictation.tick()
+        #expect(rig.shown == .listening("Write in is paused"))
+        await rig.release()
+        await rig.answer("Necəsən?", language: "az")
+        #expect(rig.notice == Dictation.untranslatedNote(.limit(limit), now: rig.now, full: false))
+        #expect(rig.notice.hasPrefix("Not translated"))
+        #expect(Dictation.pausedNote(limit, now: rig.now).contains("billing"))
+
+        rig.now = rig.now.addingTimeInterval(5 * 3_600)
+        rig.dictation.refresh()
+        #expect(rig.dictation.writeInPaused == nil)
+    }
+
+    @Test func theTimeTheLimitResetsIsSaidPlainly() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Baku")!
+        let now = Date(timeIntervalSince1970: 1_797_951_924)
+        #expect(Dictation.resumes(now.addingTimeInterval(40), now: now, calendar: calendar) == "in a minute")
+        #expect(Dictation.resumes(now.addingTimeInterval(3_600), now: now, calendar: calendar).hasPrefix("at "))
+        #expect(Dictation.resumes(DictationTranslation.dailyReset(after: now), now: now, calendar: calendar).hasPrefix("tomorrow at "))
+        #expect(Dictation.resumes(now.addingTimeInterval(14 * 3_600), now: now, calendar: calendar).hasPrefix("tomorrow at "))
+        let minute = DictationTranslation.Limit(until: now.addingTimeInterval(20))
+        #expect(Dictation.untranslatedNote(.limit(minute), now: now, full: true, calendar: calendar)
+                == "Not translated: your Google key reached its limit for Write in. It resumes in a minute.")
+        #expect(!Dictation.pausedNote(minute, now: now, calendar: calendar).contains("billing"))
+        #expect(Dictation.untranslatedNote(.failed, now: now, full: true) == Dictation.untranslated)
+    }
+
+    @Test func textThatNeedsNoTranslationGoesInWithoutANote() async {
+        let rig = DictationRig()
+        rig.settings.writeIn = "en"
+        rig.dictation.translate = { _, _, _, _ in .unchanged }
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Kubernetes, Docker, Terraform", language: "az")
+        #expect(rig.focus.typed == [" Kubernetes, Docker, Terraform"])
+        #expect(rig.shown == .done(nil))
+    }
+
+    @Test func copiedTextThatWasNotTranslatedSaysSo() async {
+        let rig = DictationRig()
+        rig.settings.writeIn = "en"
+        rig.focus.trusted = false
+        rig.dictation.translate = { _, _, _, _ in .failed }
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Salam.", language: "az")
+        #expect(rig.board.text == "Salam.")
+        #expect(rig.notice == Dictation.notTranslated + Dictation.copiedMessage(.noPermission))
+        #expect(rig.shown == .notice(rig.notice, problem: true))
+    }
+
+    @Test func turningOffForgetsTheLastWords() async {
+        let rig = DictationRig()
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Hello there.", language: "en")
+        rig.settings.writeIn = "en"
+        #expect(rig.dictation.translationTarget == nil)
+        rig.dictation.setEnabled(false)
+        #expect(rig.dictation.translationTarget == "en")
+        #expect(rig.dictation.lastText == nil)
+    }
+
+    @Test func pasteLastSaysWhenTheAppDoesNotComeToTheFront() async {
+        let me = ProcessInfo.processInfo.processIdentifier
+        let rig = DictationRig(field: DictationRig.field(pid: me))
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Once more.")
+        rig.dictation.returnApp = { NSRunningApplication.current }
+        rig.dictation.activate = { _ in }
+        rig.dictation.isFront = { _ in false }
+        rig.dictation.frontWait = 0.1
+        rig.dictation.pasteLast()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(rig.focus.typed == [" Once more."])
+        #expect(rig.notice == Dictation.copiedMessage(.notFront))
+        #expect(rig.board.text == "Once more.")
+        #expect(rig.dictation.phase == .idle)
     }
 
     @Test func audioBeforeTheConnectionOpensIsNotLost() {

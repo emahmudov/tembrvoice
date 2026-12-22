@@ -192,7 +192,14 @@ enum DictationText {
 
     static let clipboard = "Web pages and some apps get the text through your clipboard. To put your own copy back, Tembr must read the clipboard: copy something in another app, click Allow… and allow it when macOS asks, then choose Always Allow for Tembr under Privacy & Security, Paste from Other Apps. Until then, the pasted text replaces what you had copied."
 
-    static let clipboardReopen = "macOS lets Tembr read the clipboard only after Tembr is reopened."
+    static let clipboardReopen = "macOS may let Tembr read the clipboard only after Tembr is reopened."
+
+    static func writeIn(_ name: String?) -> String {
+        guard let name else { return "The text comes out in the language you speak." }
+        return "Speak any language and get the text in \(name), usually less than a second later. If Google can't translate it within 3 seconds, "
+            + "it comes in the language you spoke. On a free Google key, only a limited number of dictations a day can be translated; "
+            + "after that, the text comes in the language you spoke until Google resets the limit."
+    }
 }
 
 struct DictationSection<KeyField: View>: View {
@@ -230,8 +237,10 @@ struct DictationSection<KeyField: View>: View {
                     ForEach(Self.writeLanguages, id: \.code) { Text($0.menuTitle).tag($0.code) }
                 } label: {
                     Text("Write in")
-                    Text(settings.writeInName.map { "Speak any language and get the text in \($0), usually less than a second later. If Google can't translate it within 3 seconds, it comes in the language you spoke." }
-                         ?? "The text comes out in the language you speak.")
+                    Text(DictationText.writeIn(settings.writeInName))
+                    if !settings.writeIn.isEmpty, let paused = dictation.writeInPaused {
+                        Text(Dictation.pausedNote(paused, now: Date())).foregroundStyle(Tone.alert)
+                    }
                 }
                 Toggle(isOn: $settings.exactWords) {
                     Text("Keep my exact words")

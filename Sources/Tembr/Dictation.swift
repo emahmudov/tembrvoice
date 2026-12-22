@@ -294,19 +294,20 @@ final class DictationSession: @unchecked Sendable {
 enum DictationTranslation {
     static let model = "models/gemini-3.5-flash-lite"
     static let backup = "models/gemini-3.1-flash-lite"
-    static let onMac = "on this Mac"
+    static let models = [model, backup]
     static let timeout = 2.5
     static let hedgeAfter = 0.8
     static let retryAfter = 1.6
-    static let macAfter = 1.8
     static let lastAfter = 2.2
     static let deadline = 3.0
     static let raceFor = 90.0
+    static let quotaPause = 300.0
     static let open = "<dictation>"
     static let close = "</dictation>"
     static let backupSession = URLSession(configuration: .ephemeral)
     static let retrySession = URLSession(configuration: .ephemeral)
     static let trouble = Trouble()
+    static let quota = Quota()
 
     final class Trouble: @unchecked Sendable {
         private let lock = NSLock()
@@ -315,6 +316,60 @@ enum DictationTranslation {
         func racing(at now: Date) -> Bool { lock.withLock { now < until } }
         func mark(at now: Date, for seconds: Double) { lock.withLock { until = now.addingTimeInterval(seconds) } }
         func clear() { lock.withLock { until = .distantPast } }
+    }
+
+    // MARK: Google's limits on a key
+
+    struct Limit: Sendable, Equatable {
+        var until: Date
+        var daily = false
+        var free = false
+    }
+
+    final class Quota: @unchecked Sendable {
+        private let lock = NSLock()
+        private var spent: [String: Limit] = [:]
+
+        func mark(_ model: String, _ limit: Limit) { lock.withLock { spent[model] = limit } }
+        func clear(_ model: String) { lock.withLock { _ = spent.removeValue(forKey: model) } }
+        func out(at now: Date) -> Set<String> { lock.withLock { Set(spent.filter { $0.value.until > now }.keys) } }
+
+        func unavailable(at now: Date, models: [String] = DictationTranslation.models) -> Limit? {
+            lock.withLock {
+                let limits = models.compactMap { spent[$0] }.filter { $0.until > now }
+                guard !models.isEmpty, limits.count == models.count else { return nil }
+                return limits.min { $0.until < $1.until }
+            }
+        }
+    }
+
+    static func dailyReset(after now: Date) -> Date {
+        var pacific = Calendar(identifier: .gregorian)
+        pacific.timeZone = TimeZone(identifier: "America/Los_Angeles") ?? .current
+        return pacific.date(byAdding: .day, value: 1, to: pacific.startOfDay(for: now)) ?? now.addingTimeInterval(86_400)
+    }
+
+    static func seconds(_ text: String) -> Double? {
+        let digits = text.trimmingCharacters(in: .whitespaces)
+        return Double(digits.hasSuffix("s") ? String(digits.dropLast()) : digits)
+    }
+
+    static func limit(status: Int, body: Data, retryAfter: String?, at now: Date) -> Limit? {
+        let error = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["error"] as? [String: Any]
+        guard status == 429 || error?["status"] as? String == "RESOURCE_EXHAUSTED" else { return nil }
+        let details = error?["details"] as? [[String: Any]] ?? []
+        let violations = details.flatMap { $0["violations"] as? [[String: Any]] ?? [] }
+        let message = error?["message"] as? String ?? ""
+        let names = violations.flatMap { [$0["quotaId"], $0["quotaMetric"]].compactMap { $0 as? String } } + [message]
+        let words = names.joined(separator: " ").lowercased()
+        let free = words.contains("free_tier") || words.contains("freetier") || words.contains("free tier")
+        if ["perday", "per_day", "per day", "daily"].contains(where: words.contains) {
+            return Limit(until: dailyReset(after: now), daily: true, free: free)
+        }
+        let hinted = details.compactMap { ($0["retryDelay"] as? String).flatMap(seconds) }.first
+            ?? retryAfter.flatMap(seconds)
+            ?? message.range(of: #"retry in [0-9.]+s"#, options: .regularExpression).flatMap { seconds(String(message[$0].dropFirst(9))) }
+        return Limit(until: now.addingTimeInterval(min(86_400, max(1, hinted ?? quotaPause))), free: free)
     }
 
     static func instruction(to code: String) -> String {
@@ -382,6 +437,15 @@ enum DictationTranslation {
         var problem: String?
         var seconds: Double
         var step = 0
+        var same = false
+        var limit: Limit?
+    }
+
+    enum Outcome: Sendable, Equatable {
+        case translated(String)
+        case unchanged
+        case failed
+        case quota(Limit)
     }
 
     struct Try: Sendable {
@@ -410,14 +474,21 @@ enum DictationTranslation {
                         mustChange: Bool = false) async -> Attempt {
         let started = Date()
         var out = Attempt(model: model, seconds: 0)
+        guard !Task.isCancelled else {
+            out.problem = "cancelled"
+            return out
+        }
         do {
             let (data, response) = try await session.data(for: request(text, to: code, key: key, model: model))
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let http = response as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
             if status == 200 { out.text = parse(data) }
             if mustChange, let answer = out.text, letters(answer) == letters(text) {
                 out.text = nil
+                out.same = true
                 out.problem = "the text came back untranslated"
             } else if out.text == nil {
+                if status != 200 { out.limit = limit(status: status, body: data, retryAfter: http?.value(forHTTPHeaderField: "Retry-After"), at: Date()) }
                 out.problem = status == 200 ? (cutOff(data) ? "cut off" : "empty answer") : "HTTP \(status)"
             }
         } catch {
@@ -433,16 +504,26 @@ enum DictationTranslation {
     }
 
     static func tries(_ text: String, to code: String, key: String, session: URLSession, backupSession: URLSession,
-                      retrySession: URLSession, race: Bool, timing: Timing = Timing(), mustChange: Bool = false) -> [Try] {
+                      retrySession: URLSession, race: Bool, timing: Timing = Timing(), mustChange: Bool = false,
+                      out: Set<String> = []) -> [Try] {
         func gemini(_ name: String, on used: URLSession, after: Double) -> Try {
             Try(after: after, model: name) { await attempt(text, to: code, key: key, model: name, session: used, mustChange: mustChange) }
         }
-        return [
-            gemini(model, on: session, after: 0),
-            gemini(backup, on: backupSession, after: race ? 0 : timing.hedge),
-            gemini(model, on: retrySession, after: timing.retry),
-            gemini(backup, on: retrySession, after: timing.last),
-        ]
+        switch (out.contains(model), out.contains(backup)) {
+        case (false, false):
+            return [
+                gemini(model, on: session, after: 0),
+                gemini(backup, on: backupSession, after: race ? 0 : timing.hedge),
+                gemini(model, on: retrySession, after: timing.retry),
+                gemini(backup, on: retrySession, after: timing.last),
+            ]
+        case (true, false):
+            return [gemini(backup, on: backupSession, after: 0), gemini(backup, on: retrySession, after: timing.retry)]
+        case (false, true):
+            return [gemini(model, on: session, after: 0), gemini(model, on: retrySession, after: timing.retry)]
+        case (true, true):
+            return []
+        }
     }
 
     private enum Step: Sendable {
@@ -456,24 +537,40 @@ enum DictationTranslation {
     }
 
     static func hedged(_ tries: [Try], deadline: Double) async -> [Attempt] {
-        guard !tries.isEmpty else { return [] }
+        guard !tries.isEmpty, !Task.isCancelled else { return [] }
         let started = Date()
         return await withTaskGroup(of: Step.self) { group in
             var tried: [Attempt] = []
-            var launched = 0
+            var begun: Set<Int> = []
             var open: Set<Int> = []
-            func launch() {
-                guard launched < tries.count else { return }
-                let i = launched, run = tries[i].run
+            var dropped: Set<Int> = []
+            var unchanged = 0
+            func waiting(_ i: Int) -> Bool { !begun.contains(i) && !dropped.contains(i) }
+            func busy(_ model: String) -> Bool { open.contains { tries[$0].model == model } }
+            func start(_ i: Int) {
+                guard waiting(i), !Task.isCancelled else { return }
+                let run = tries[i].run
                 group.addTask {
                     var answer = await run()
                     answer.step = i
                     return .answer(i, answer)
                 }
+                begun.insert(i)
                 open.insert(i)
-                launched += 1
             }
-            launch()
+            func startNext() {
+                if let i = tries.indices.first(where: { waiting($0) && !busy(tries[$0].model) }) { start(i) }
+            }
+            func spent(_ model: String) {
+                for i in tries.indices where tries[i].model == model { dropped.insert(i) }
+                for other in Set(tries.map(\.model)).subtracting([model]) {
+                    var oneLeft = !tries.indices.contains { begun.contains($0) && tries[$0].model == other }
+                    for i in tries.indices where tries[i].model == other && waiting(i) {
+                        if oneLeft { oneLeft = false } else { dropped.insert(i) }
+                    }
+                }
+            }
+            start(0)
             for i in tries.indices.dropFirst() {
                 let wait = tries[i].after
                 group.addTask {
@@ -486,21 +583,27 @@ enum DictationTranslation {
                 return .late
             }
             while let step = await group.next() {
+                if Task.isCancelled {
+                    group.cancelAll()
+                    return tried
+                }
                 switch step {
                 case .answer(let i, let a):
                     open.remove(i)
                     tried.append(a)
-                    if a.text != nil {
+                    if a.same { unchanged += 1 }
+                    if a.text != nil || unchanged >= 2 {
                         group.cancelAll()
                         return tried
                     }
-                    launch()
+                    if a.limit != nil { spent(tries[i].model) }
+                    startNext()
                     if open.isEmpty {
                         group.cancelAll()
                         return tried
                     }
                 case .due(let i):
-                    while launched <= i { launch() }
+                    for j in 0...i where waiting(j) { start(j) }
                 case .late:
                     group.cancelAll()
                     let waited = Date().timeIntervalSince(started)
@@ -518,28 +621,54 @@ enum DictationTranslation {
                                 backupSession: URLSession = DictationTranslation.backupSession,
                                 retrySession: URLSession = DictationTranslation.retrySession,
                                 timing: Timing = Timing(),
-                                trouble: Trouble = DictationTranslation.trouble) async -> [Attempt] {
-        let race = trouble.racing(at: Date())
+                                trouble: Trouble = DictationTranslation.trouble,
+                                quota: Quota = DictationTranslation.quota) async -> [Attempt] {
+        let started = Date()
         let plan = tries(text, to: code, key: key, session: session, backupSession: backupSession, retrySession: retrySession,
-                         race: race, timing: timing, mustChange: mustChange(text, from: spoken, to: code))
+                         race: trouble.racing(at: started), timing: timing, mustChange: mustChange(text, from: spoken, to: code),
+                         out: quota.out(at: started))
         let tried = await hedged(plan, deadline: timing.deadline)
-        if tried.first?.step == 0, tried.first?.text != nil {
-            if race { trouble.clear() }
-        } else {
+        for a in tried {
+            if let limit = a.limit { quota.mark(a.model, limit) } else if a.text != nil || a.same { quota.clear(a.model) }
+        }
+        guard plan.first?.model == model, !Task.isCancelled else { return tried }
+        let first = tried.first { $0.step == 0 }
+        if first?.text != nil {
+            trouble.clear()
+        } else if let first, first.limit == nil, !first.same {
+            trouble.mark(at: Date(), for: raceFor)
+        } else if first == nil, tried.contains(where: { $0.text != nil }), Date().timeIntervalSince(started) >= timing.hedge {
             trouble.mark(at: Date(), for: raceFor)
         }
         return tried
     }
 
-    static func translate(_ text: String, from spoken: String?, to code: String, key: String, session: URLSession = GoogleKey.session) async -> String? {
-        let tried = await translateTrying(text, from: spoken, to: code, key: key, session: session)
-        for a in tried where a.problem != nil { debugLog("dictation: translation by \(a.model) failed: \(a.problem ?? "")") }
-        guard let winner = tried.first(where: { $0.text != nil }) else {
-            debugLog("dictation: no translation within \(deadline) s, the text stays in the spoken language")
-            return nil
+    static func translate(_ text: String, from spoken: String?, to code: String, key: String, session: URLSession = GoogleKey.session,
+                          backupSession: URLSession = DictationTranslation.backupSession,
+                          retrySession: URLSession = DictationTranslation.retrySession,
+                          timing: Timing = Timing(), trouble: Trouble = DictationTranslation.trouble,
+                          quota: Quota = DictationTranslation.quota) async -> Outcome {
+        if let limit = quota.unavailable(at: Date()) {
+            debugLog("dictation: Google's limit for Write in holds until \(limit.until), the text stays in the spoken language")
+            return .quota(limit)
         }
-        if winner.model != model || tried.count > 1 { debugLog("dictation: translated by \(winner.model) after \(tried.count - 1) failed tries") }
-        return winner.text
+        let tried = await translateTrying(text, from: spoken, to: code, key: key, session: session, backupSession: backupSession,
+                                          retrySession: retrySession, timing: timing, trouble: trouble, quota: quota)
+        for a in tried where a.problem != nil { debugLog("dictation: translation by \(a.model) failed: \(a.problem ?? "")") }
+        if let winner = tried.first(where: { $0.text != nil }), let out = winner.text {
+            if winner.model != model || tried.count > 1 { debugLog("dictation: translated by \(winner.model) after \(tried.count - 1) failed tries") }
+            return .translated(out)
+        }
+        if tried.filter(\.same).count >= 2 {
+            debugLog("dictation: the text came back unchanged twice, so it goes in as it is")
+            return .unchanged
+        }
+        if let limit = quota.unavailable(at: Date()) {
+            debugLog("dictation: Google's limit for Write in is used up until \(limit.until)\(limit.daily ? " (daily)" : "")\(limit.free ? " (free key)" : "")")
+            return .quota(limit)
+        }
+        debugLog("dictation: no translation within \(deadline) s, the text stays in the spoken language")
+        return .failed
     }
 
     static func warm(key: String, session: URLSession = GoogleKey.session, backupSession: URLSession = DictationTranslation.backupSession) {

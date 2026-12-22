@@ -57,7 +57,7 @@ enum InsertPlan: Equatable {
     case keepReady(KeepReason)
     case refuse
 
-    enum KeepReason: Equatable { case noPermission, nothingFocused, notText, moved, secureInput, notTaken, heldTooLong, remote }
+    enum KeepReason: Equatable { case noPermission, nothingFocused, notText, moved, secureInput, notTaken, heldTooLong, remote, notFront }
 }
 
 enum InsertPlanner {

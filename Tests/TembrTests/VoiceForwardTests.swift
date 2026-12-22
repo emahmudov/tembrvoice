@@ -678,8 +678,15 @@ import Testing
     }
 
     @MainActor @Test func debugCommandsThatOpenTheMicAreForDevBuildsOnly() {
-        for command in ["forward", "forwardRecord", "forwardDelay", "forwardTone", "forwardPause", "forwardResume", "handsFreeDump", "voiceMicRun"] {
-            #expect(AppModel.micDebugCommands.contains(command), "\(command)")
+        let commands = ["forward:on", "forwardRecord:3=/tmp/x.wav", "forwardDelay:5", "forwardTone:on", "forwardPause", "forwardResume:debug",
+                        "handsFreeDump:/tmp/x.raw", "voiceMicRun", "talkDown", "talkUp", "speakOut:/tmp/x.wav", "speakTest:voice",
+                        "speakTestBegin", "speakTestEnd"]
+        for command in commands {
+            #expect(AppModel.refusal(command, dev: false) != nil, "\(command)")
+            #expect(AppModel.refusal(command, dev: true) == nil, "\(command)")
+        }
+        for command in ["ping", "state:build", "forwardState", "speakTestState", "panelRender:/tmp/x.png", "talkKey:right"] {
+            #expect(AppModel.refusal(command, dev: false) == nil, "\(command)")
         }
     }
 

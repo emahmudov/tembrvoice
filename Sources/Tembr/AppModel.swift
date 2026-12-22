@@ -1838,15 +1838,20 @@ final class AppModel: ObservableObject {
     }
 
     static let micDebugCommands: Set<String> = ["handsFreeDump", "forward", "forwardDelay", "forwardRecord", "forwardTone",
-                                                "forwardPause", "forwardResume", "voiceMicRun"]
+                                                "forwardPause", "forwardResume", "voiceMicRun", "talkDown", "talkUp", "speakOut",
+                                                "speakTest", "speakTestBegin", "speakTestEnd"]
+
+    static func refusal(_ cmd: String, dev: Bool) -> String? {
+        let name = cmd.split(separator: ":", maxSplits: 1).first.map(String.init) ?? ""
+        guard !dev, micDebugCommands.contains(name) else { return nil }
+        return "\(name): only in dev builds, it uses the microphone or records audio"
+    }
 
     func debugCommand(_ cmd: String) {
         debugLog("debug command: \(cmd)")
         let parts = cmd.split(separator: ":", maxSplits: 1).map(String.init)
         let arg = parts.count > 1 ? parts[1] : ""
-        if Self.micDebugCommands.contains(parts.first ?? ""), !DevBuild.isDev {
-            return debugFail("\(parts.first ?? ""): only in dev builds, it opens or records the microphone", code: "dev_only")
-        }
+        if let refused = Self.refusal(cmd, dev: DevBuild.isDev) { return debugFail(refused, code: "dev_only") }
         switch parts.first ?? "" {
         case "ping":
             let snapshot = debugSnapshot(["build"])

@@ -190,7 +190,9 @@ struct DictationBars: View {
 enum DictationText {
     static let newLine = "Say “new line”, in English, Russian or Turkish, to start a new line."
 
-    static let clipboard = "Web pages and some apps get the text through your clipboard. To put your own copy back, Tembr must read the clipboard, and macOS asks you first: choose Always Allow for Tembr under Privacy & Security, Paste from Other Apps. Until then, the pasted text replaces what you had copied."
+    static let clipboard = "Web pages and some apps get the text through your clipboard. To put your own copy back, Tembr must read the clipboard: copy something in another app, click Allow… and allow it when macOS asks, then choose Always Allow for Tembr under Privacy & Security, Paste from Other Apps. Until then, the pasted text replaces what you had copied."
+
+    static let clipboardReopen = "macOS lets Tembr read the clipboard only after Tembr is reopened."
 }
 
 struct DictationSection<KeyField: View>: View {
@@ -260,11 +262,18 @@ struct DictationSection<KeyField: View>: View {
 
     private var clipboardRow: some View {
         LabeledContent {
-            Button("Allow…") { dictation.allowClipboard() }
+            if dictation.clipboardNeedsReopen {
+                Button("Reopen Tembr") { dictation.relaunch() }
+            } else {
+                Button("Allow…") { dictation.allowClipboard() }
+            }
         } label: {
             Label {
-                Text("Give your clipboard back after pasting")
-                Text(DictationText.clipboard)
+                Text(dictation.clipboardNeedsReopen ? "Reopen Tembr to give your clipboard back" : "Give your clipboard back after pasting")
+                Text(dictation.clipboardNeedsReopen ? DictationText.clipboardReopen : DictationText.clipboard)
+                if let hint = dictation.clipboardHint, !dictation.clipboardNeedsReopen {
+                    Text(hint).foregroundStyle(Tone.alert)
+                }
             } icon: {
                 Image(systemName: "doc.on.clipboard").foregroundStyle(.secondary)
             }
@@ -383,6 +392,18 @@ struct DictationSetupNote: View {
     }
 }
 
+// MARK: - Dictation and the call
+
+@MainActor
+enum DictationCall {
+    static func busy(_ speak: SpeakEngine) -> Bool { speak.keyHeld }
+
+    static func hold(_ held: Bool, speak: SpeakEngine) {
+        if held { speak.pauseForward(.dictation) } else { speak.resumeForward(.dictation) }
+        speak.holdForDictation(held)
+    }
+}
+
 // MARK: - Wiring and debug commands
 
 extension AppModel {
@@ -390,21 +411,36 @@ extension AppModel {
         dictation.googleKey = { GoogleKey.read() }
         dictation.terms = { [weak self] in self?.vocabulary.terms.map(\.word) ?? [] }
         dictation.inputDevice = { [weak self] in self?.systemMic.recordingDevice }
-        dictation.talking = { [weak self] in self?.speakPhase == .listening }
+        dictation.talking = { [weak self] in self.map { DictationCall.busy($0.speak) } ?? false }
         dictation.talkKey = { [weak self] in self?.settings.talkKey ?? .defaultTalk }
         dictation.openSettings = { [weak self] in self?.openSettings() }
-        dictation.relaunch = { [weak self] in self?.relaunch() }
+        dictation.relaunch = { [weak self] in self?.reopenForDictation() }
         dictation.talkLanguage = { [weak self] in self?.settings.speakFrom }
         dictation.holdChanged = { [weak self] held in
             guard let self else { return }
-            if held { self.speak.pauseForward(.dictation) } else { self.speak.resumeForward(.dictation) }
-            self.speak.holdForDictation(held)
+            DictationCall.hold(held, speak: self.speak)
             let muted = held || self.speak.phase == .listening
             self.listen.setRoomMuted(muted)
             self.roomListen.setRoomMuted(muted)
         }
         dictation.settings.adoptTalkLanguage(settings.speakFrom)
         dictation.apply()
+    }
+
+    func reopenForDictation() {
+        refreshMicUsers()
+        if let call = VoiceForward.callApp(micUsers) {
+            NSApp.activate()
+            let alert = NSAlert()
+            alert.messageText = "Reopen Tembr while \(call.name) uses \(virtualMic?.name ?? "BlackHole 2ch")?"
+            alert.informativeText = "\(call.name) hears silence for a few seconds while Tembr reopens."
+            alert.addButton(withTitle: "Not Now")
+            alert.addButton(withTitle: "Reopen Tembr")
+            let reopen = alert.runModal() == .alertSecondButtonReturn
+            debugLog("dictation: reopen during a call: \(reopen ? "reopened" : "not now")")
+            guard reopen else { return }
+        }
+        relaunch()
     }
 
     func dictationDebug(_ command: String, _ arg: String) {

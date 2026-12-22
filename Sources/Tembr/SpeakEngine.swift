@@ -172,6 +172,7 @@ final class SpeakEngine {
     private nonisolated(unsafe) var segment: [AVAudioPCMBuffer]?
     private nonisolated(unsafe) var segmentStart = Date()
     private nonisolated(unsafe) var dictating = false
+    private nonisolated(unsafe) var voices = 0
     private nonisolated(unsafe) var dump: FileHandle?
     func setHandsFreeDump(_ path: String?) {
         micQueue.sync {
@@ -231,6 +232,7 @@ final class SpeakEngine {
         let dropped = micQueue.sync { () -> Bool in
             let open = segment != nil
             dictating = held
+            voices += 1
             segment = nil
             recent = []
             recentSeconds = 0
@@ -245,7 +247,7 @@ final class SpeakEngine {
         let n = Int(buf.frameLength)
         guard n > 0, let d = buf.floatChannelData?[0] else { return }
         let seconds = Double(n) / buf.format.sampleRate
-        dump?.write(Data(bytes: d, count: n * 4))
+        if !dictating { dump?.write(Data(bytes: d, count: n * 4)) }
         if feeding || dictating {
             segment = nil
             detector.reset()
@@ -265,7 +267,9 @@ final class SpeakEngine {
             segment = recent
             segmentStart = Date().addingTimeInterval(-recentSeconds)
             debugLog(String(format: "hands-free: voice began (%.0f dB over a %.0f dB line)", 20 * log10(max(rms, 1e-6)), 20 * log10(line)))
-            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.voiceBegan() } }
+            voices += 1
+            let voice = voices
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.voiceBegan(voice) } }
         case .ended(let cut):
             guard let s = segment else { return }
             let start = segmentStart
@@ -277,7 +281,8 @@ final class SpeakEngine {
         }
     }
 
-    private func voiceBegan() {
+    private func voiceBegan(_ voice: Int) {
+        guard micQueue.sync(execute: { voices == voice }) else { return }
         if phase == .idle { onLive?(.listening, "", "") }
     }
 

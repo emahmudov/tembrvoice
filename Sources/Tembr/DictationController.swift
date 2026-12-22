@@ -23,7 +23,7 @@ enum DictationIssue: Equatable {
         case .micDenied: "Tembr can't use your microphone"
         case .keyPermission: "The dictation key needs permission"
         case .keyTaken: "Another app uses the dictation key"
-        case .relaunch: "Reopen Tembr to use the dictation key"
+        case .relaunch: "If the dictation key does nothing, reopen Tembr"
         case .accessibility: "Let Tembr type for you"
         }
     }
@@ -34,7 +34,7 @@ enum DictationIssue: Equatable {
         case .micDenied: "Allow it in System Settings, under Privacy & Security, Microphone."
         case .keyPermission: "Turn on Tembr under Privacy & Security, Input Monitoring."
         case .keyTaken: "Pick another key for dictation in Settings."
-        case .relaunch: "macOS lets Tembr notice the key only after Tembr is reopened."
+        case .relaunch: "macOS sometimes lets Tembr notice the key only after Tembr is reopened."
         case .accessibility: "Turn on Tembr under Privacy & Security, \(PermissionPane.accessibility). Until then, the text is copied for you to paste."
         }
     }
@@ -71,7 +71,7 @@ enum DictationTrouble {
         let retry = "Your words are kept: open Tembr in the menu bar and choose Try again"
         switch reason.map(kind) {
         case .key?:
-            return "Google didn't accept your key. " + (kept ? "\(retry) after you replace it in Settings." : "Replace it in Tembr Settings.")
+            return "Google didn't accept your key. " + (kept ? "Replace it in Settings, then choose Try again in the menu bar." : "Replace it in Tembr Settings.")
         case .region?:
             return "Google doesn't offer its live dictation in your country."
         case .quota?:
@@ -197,6 +197,7 @@ final class Dictation: ObservableObject {
     static let warnBefore = 30.0
     static let quietLevel: Float = 0.003
     static let pasteLastAfter = 0.35
+    static let frontWait = 2.0
 
     nonisolated static func answerLimit(held: Double) -> Double { min(30, 8 + held / 10) }
 
@@ -210,6 +211,8 @@ final class Dictation: ObservableObject {
     @Published private(set) var micDenied = false
     @Published private(set) var needsRelaunch = false
     @Published private(set) var clipboard: ClipboardRead = .allowed
+    @Published private(set) var clipboardHint: String?
+    @Published private(set) var clipboardNeedsReopen = false
     @Published private(set) var lastText: String?
     @Published private(set) var canRetry = false
     @Published private(set) var holdsCall = false
@@ -227,12 +230,14 @@ final class Dictation: ObservableObject {
     var makeSession: (LiveAuth, DictationSetup, @escaping @Sendable (DictationSession.Event) -> Void) -> DictationStream = {
         DictationSession(auth: $0, setup: $1, onEvent: $2)
     }
-    var runRecording: (Data, DictationSetup, LiveAuth, Double) async -> DictationRun.Result = {
-        await DictationRun.run(pcm: $0, setup: $1, auth: $2, pace: $3)
+    var runRecording: (Data, DictationSetup, LiveAuth, Double, Double) async -> DictationRun.Result = {
+        await DictationRun.run(pcm: $0, setup: $1, auth: $2, pace: $3, limit: $4)
     }
     var translate: (String, String, String) async -> String? = { await DictationTranslation.translate($0, to: $1, key: $2) }
     var warm: (String) -> Void = { DictationTranslation.warm(key: $0) }
     var pickMicrophone: (() -> OutputDevice?)?
+    var isFront: (pid_t) -> Bool = { NSWorkspace.shared.frontmostApplication?.processIdentifier == $0 }
+    var activate: (NSRunningApplication) -> Void = { if !$0.isActive { $0.activate() } }
     var keyIsDown: (Shortcut) -> Bool? = DictationKeyWatch.isDown
     var secureInput: () -> Bool = { IsSecureEventInputEnabled() }
     var defaults = UserDefaults.standard
@@ -273,6 +278,7 @@ final class Dictation: ObservableObject {
     private var secureAtStart = false
     private var retryAudio: Data?
     private var releaseTarget: FocusTarget?
+    private var pressTarget: FocusTarget?
     private var grantedWhileRunning = false
     private var clipboardAsked = false
     private var lastOtherApp: NSRunningApplication?
@@ -319,7 +325,7 @@ final class Dictation: ObservableObject {
                                     keyTaken: keyTaken, relaunch: needsRelaunch, trusted: trusted)
     }
 
-    var asksForClipboard: Bool { settings.enabled && trusted && clipboard != .allowed }
+    var asksForClipboard: Bool { settings.enabled && trusted && (clipboard != .allowed || clipboardNeedsReopen) }
 
     func fix(_ issue: DictationIssue) {
         switch issue {
@@ -342,13 +348,28 @@ final class Dictation: ObservableObject {
         return true
     }
 
+    static let copyFirst = "Copy something in another app first, then click Allow… again: macOS lists Tembr under Paste from Other Apps only after it has asked once."
+
+    var openPasteSettings: () -> Void = {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard") { NSWorkspace.shared.open(url) }
+    }
+
     func allowClipboard() {
-        if let board = inserter.board as? SystemPasteboard, board.behavior == 0 { _ = board.askOnce() }
-        refresh()
-        if clipboard != .allowed, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard") {
-            NSWorkspace.shared.open(url)
-        }
         clipboardAsked = true
+        clipboardHint = nil
+        let board = inserter.board
+        switch ClipboardAsk.next(behavior: board.behavior, holds: board.holds) {
+        case .copyFirst:
+            clipboardHint = Self.copyFirst
+            debugLog("dictation: clipboard permission needs another app's copy first")
+        case .read:
+            _ = board.readOnce()
+            refresh()
+            if clipboard != .allowed { openPasteSettings() }
+        case .openSettings:
+            refresh()
+            if clipboard != .allowed { openPasteSettings() }
+        }
         watchPermissions()
     }
 
@@ -366,11 +387,22 @@ final class Dictation: ObservableObject {
         } else {
             if press.holding { cancelled(byEscape: false) }
             generation += 1
+            answerTimer?.cancel()
+            answerTimer = nil
+            endSession()
+            heard.reset()
+            inserter.forget()
             lastText = nil
             retryAudio = nil
             canRetry = false
+            clipboardHint = nil
             keyHeld = false
             holdCall(false)
+            if press.busy {
+                press.written()
+                phase = .idle
+                indicator.hide()
+            }
         }
         debugLog("dictation: \(on ? "on" : "off"), key \(settings.key.display)")
         apply()
@@ -408,7 +440,11 @@ final class Dictation: ObservableObject {
         let denied = [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio))
         if denied != micDenied { micDenied = denied }
         let read = inserter.board.reading
-        if read != clipboard { clipboard = read }
+        if read != clipboard {
+            if read == .allowed, inserter.board.behavior == 2 { clipboardNeedsReopen = true }
+            clipboard = read
+        }
+        if read == .allowed, clipboardHint != nil { clipboardHint = nil }
         let reopen = grantedWhileRunning && solo.isRunning && !solo.heardEvent
         if reopen != needsRelaunch { needsRelaunch = reopen }
     }
@@ -467,7 +503,7 @@ final class Dictation: ObservableObject {
         let busyWithCall = talking()
         guard press.down(at: clock(), enabled: settings.enabled, talking: busyWithCall) == .open else {
             if busyWithCall, settings.enabled, !press.busy {
-                indicator.show(.notice("Tembr is busy with your call right now. Try again in a moment.", problem: false), for: 2.5)
+                indicator.show(.notice(Self.talkKeyHeld, problem: false), for: 2.5)
             }
             return
         }
@@ -481,7 +517,7 @@ final class Dictation: ObservableObject {
         }
         refresh()
         if micDenied {
-            refuse("Tembr can't use your microphone. Allow it in System Settings, Privacy & Security, Microphone.", for: 5)
+            refuse(Self.micDenied, for: 5)
             return
         }
         begin(key: key)
@@ -519,6 +555,7 @@ final class Dictation: ObservableObject {
         heldTooLong = false
         secureAtStart = secureInput()
         releaseTarget = nil
+        pressTarget = nil
         heard.reset()
         guard let device = microphone() else {
             refuse("No microphone found. Connect one and try again.", for: 4)
@@ -546,6 +583,12 @@ final class Dictation: ObservableObject {
         waitingOpen = (id, key, setup)
         DispatchQueue.main.asyncAfter(deadline: .now() + openAfter) { [weak self] in
             MainActor.assumeIsolated { self?.openSession(id) }
+        }
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.sessionID == id, self.press.holding else { return }
+                self.pressTarget = self.inserter.target()
+            }
         }
         debugLog("dictation: listening (\(setup.mode.rawValue), languages \(setup.languages.isEmpty ? "auto" : setup.languages.joined(separator: ",")), \(setup.terms.count) words\(secureAtStart ? ", secure typing on" : ""))")
     }
@@ -584,7 +627,7 @@ final class Dictation: ObservableObject {
         if press.tooLong(at: now) {
             debugLog("dictation: held for \(Int(DictationPress.longest)) s, stopping and copying")
             heldTooLong = true
-            keyUp()
+            letGo()
             return
         }
         if !warnedLong && held >= DictationPress.longest - Self.warnBefore {
@@ -612,6 +655,10 @@ final class Dictation: ObservableObject {
 
     func keyUp() {
         keyHeld = false
+        letGo()
+    }
+
+    private func letGo() {
         switch press.up(at: clock()) {
         case .quietCancel:
             stopHold()
@@ -629,6 +676,9 @@ final class Dictation: ObservableObject {
             disarmEscape()
             if cued && settings.sounds { DictationSound.stop.play() }
             releaseTarget = inserter.target()
+            if let at = pressTarget, let then = releaseTarget, at.element != then.element {
+                debugLog("dictation: the focused element changed during the hold (text \(at.text) → \(then.text))")
+            }
             phase = .writing
             indicator.show(.writing(nil))
             let id = sessionID
@@ -773,8 +823,7 @@ final class Dictation: ObservableObject {
         guard rough.isEmpty else {
             lastText = rough
             _ = inserter.keep(rough, .notTaken)
-            indicator.show(.notice("Google didn't finish. What it wrote so far is copied" + (canRetry ? ", and Try again in the menu bar still has your words." : "."),
-                                   problem: true), for: 6)
+            indicator.show(.notice(Self.roughCopied(retry: canRetry), problem: true), for: 6)
             return
         }
         indicator.show(.notice(DictationTrouble.message(problem, kept: canRetry), problem: true), for: 6)
@@ -847,26 +896,34 @@ final class Dictation: ObservableObject {
         switch outcome {
         case .typed, .pasted(kept: false):
             if untranslated {
-                indicator.show(.notice("Couldn't translate it, so it is in the language you spoke.", problem: true), for: 4)
+                indicator.show(.notice(Self.untranslated, problem: true), for: 4)
             } else {
                 indicator.show(.done(nil), for: 0.7)
             }
         case .pasted(kept: true):
             if untranslated {
-                indicator.show(.notice("Couldn't translate it, so it is in the language you spoke." + kept, problem: true), for: 5)
+                indicator.show(.notice(Self.untranslated + kept, problem: true), for: 5)
             } else {
                 indicator.show(.done(Self.keptNote), for: 2)
             }
         case .copied(let reason):
             indicator.show(.notice(Self.copiedMessage(reason), problem: reason == .noPermission), for: 5)
         case .refused:
-            indicator.show(.notice("Not typed: this is a password field. Paste last dictation in the menu bar still has it.", problem: true), for: 4)
+            indicator.show(.notice(Self.passwordField, problem: true), for: 4)
         }
         debugLog("dictation: \(outcome)")
         done()
     }
 
     static let keptNote = "your clipboard now holds this text"
+    static let untranslated = "Couldn't translate it this time, so it's in the language you spoke."
+    static let passwordField = "Not typed: this is a password field. Paste last dictation in the menu bar still has it."
+    static let micDenied = "Tembr can't use your microphone. Allow it in System Settings, Privacy & Security, Microphone."
+
+    static func roughCopied(retry: Bool) -> String {
+        "Google didn't finish. What it wrote so far is copied" + (retry ? ", and Try again in the menu bar still has your words." : ".")
+    }
+    static let talkKeyHeld = "You're holding the talk key. Let go of it, then hold the dictation key."
 
     static func copiedMessage(_ reason: InsertPlan.KeepReason) -> String {
         switch reason {
@@ -874,8 +931,9 @@ final class Dictation: ObservableObject {
         case .nothingFocused, .notText: "Copied: click where it goes and press ⌘V."
         case .moved: "You moved to another place, so Tembr didn't type it there. It's copied: click where it goes and press ⌘V."
         case .secureInput: "Secure typing is on here, so Tembr didn't type it. It's copied: press ⌘V where it goes."
-        case .notTaken: "The app didn't take the text. It's copied: click where it goes and press ⌘V."
+        case .notTaken: "If the text didn't appear, it's on your clipboard: click where it goes and press ⌘V."
         case .heldTooLong: "Dictation stops after 5 minutes. The text is copied: click where it goes and press ⌘V."
+        case .remote: "Copied for the remote window: paste it there with ⌘V or the paste key it uses."
         }
     }
 
@@ -897,19 +955,34 @@ final class Dictation: ObservableObject {
     private func goBack(to app: NSRunningApplication?) -> FocusTarget? {
         closePanel()
         guard let app else { return nil }
-        if !app.isActive { app.activate() }
+        activate(app)
         return FocusTarget(pid: app.processIdentifier)
+    }
+
+    private func whenInFront(_ target: FocusTarget?, waited: Double = 0, then work: @escaping @MainActor () -> Void) {
+        let step = waited == 0 ? pasteLastAfter : 0.05
+        DispatchQueue.main.asyncAfter(deadline: .now() + step) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let pid = target?.pid, !self.isFront(pid), waited + step < Self.frontWait {
+                    self.whenInFront(target, waited: waited + step, then: work)
+                } else {
+                    work()
+                }
+            }
+        }
     }
 
     func pasteLast() {
         guard let text = lastText, settings.enabled, !press.busy else { return }
         let target = goBack(to: returnApp())
+        let gen = generation
         press.markWriting()
         phase = .writing
-        DispatchQueue.main.asyncAfter(deadline: .now() + pasteLastAfter) { [weak self] in
-            MainActor.assumeIsolated {
-                self?.inserter.insert(text, expecting: target) { [weak self] outcome in self?.inserted(outcome, untranslated: false) }
-            }
+        whenInFront(target) { [weak self] in
+            guard let self else { return }
+            guard gen == self.generation, self.settings.enabled else { return self.done() }
+            self.inserter.insert(text, expecting: target) { [weak self] outcome in self?.inserted(outcome, untranslated: false) }
         }
     }
 
@@ -932,9 +1005,15 @@ final class Dictation: ObservableObject {
         indicator.show(.writing(nil))
         let setup = settings.setup(terms: terms())
         if !settings.writeIn.isEmpty { warm(key) }
+        let gen = generation
+        let limit = answerLimit(Double(pcm.count) / 32_000)
         Task { [weak self] in
             guard let self else { return }
-            let result = await self.runRecording(pcm, setup, .key(key), pace)
+            let result = await self.runRecording(pcm, setup, .key(key), pace, limit)
+            guard gen == self.generation, self.settings.enabled else {
+                debugLog("dictation: turned off before the recording was written, nothing kept")
+                return self.done()
+            }
             debugLog(String(format: "dictation: recording of %.1f s, ready %.2f s, text %.2f s after the end%@", Double(pcm.count) / 32_000,
                             result.ready ?? -1, result.wait ?? -1, result.problem.map { ", problem: \($0)" } ?? ""))
             self.transcript = DictationTranscript(mode: setup.mode)

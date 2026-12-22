@@ -72,6 +72,40 @@ import Testing
         #expect(pb.types?.contains(SystemPasteboard.transient) != true)
     }
 
+    @Test func tembrTellsItsOwnCopyFromAnotherAppsCopy() {
+        let (pb, board) = board()
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        #expect(board.holds == .nothing)
+        _ = board.put("Copied for you.")
+        #expect(board.holds == .tembr)
+        pb.clearContents()
+        pb.setString("from another app", forType: .string)
+        #expect(board.holds == .other)
+        _ = board.offer("dictated") {}
+        #expect(board.holds == .tembr)
+        let nextRun = SystemPasteboard(pb, defaults: UserDefaults(suiteName: "dictation-board-\(UUID().uuidString)")!)
+        #expect(nextRun.holds == .tembr)
+        pb.clearContents()
+        pb.setString("copied again", forType: .string)
+        #expect(nextRun.holds == .other)
+        #expect(board.holds == .other)
+    }
+
+    @Test func onlyTheLatestOfferIsKeptAndItGoesOnceRead() async throws {
+        let (pb, board) = board()
+        defer { pb.releaseGlobally() }
+        _ = board.offer("one") {}
+        _ = board.offer("two") {}
+        #expect(board.holdsOffer)
+        #expect(pb.string(forType: .string) == "two")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!board.holdsOffer)
+        _ = board.offer("three") {}
+        board.forget()
+        #expect(!board.holdsOffer)
+    }
+
     @Test func commandVIsLookedUpTheWayMacOSReadsShortcuts() throws {
         func layout(_ id: String) -> TISInputSource? {
             let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary

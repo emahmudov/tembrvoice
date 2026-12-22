@@ -13,11 +13,12 @@ struct FocusElement: Equatable {
 struct FocusTarget: Equatable {
     var pid: pid_t?
     var element: FocusElement?
+    var text = false
 
     func differs(from now: FocusTarget) -> Bool {
         if let pid, let other = now.pid, pid != other { return true }
-        if let element, let other = now.element, element != other { return true }
-        return false
+        guard let element, let other = now.element, element != other else { return false }
+        return text && now.text
     }
 }
 
@@ -43,7 +44,9 @@ struct FocusSnapshot: Equatable {
         subrole == InsertPlanner.secureRole || role == InsertPlanner.secureRole || ownField == .secure
     }
 
-    var target: FocusTarget { FocusTarget(pid: pid, element: element) }
+    var target: FocusTarget { FocusTarget(pid: pid, element: element, text: InsertPlanner.isText(role: role, subrole: subrole)) }
+
+    var remote: Bool { InsertPlanner.isRemote(app ?? "") }
 
     var slowPaste: Bool { inWeb || electron || InsertPlanner.browsers.contains(app ?? "") }
 }
@@ -54,7 +57,7 @@ enum InsertPlan: Equatable {
     case keepReady(KeepReason)
     case refuse
 
-    enum KeepReason: Equatable { case noPermission, nothingFocused, notText, moved, secureInput, notTaken, heldTooLong }
+    enum KeepReason: Equatable { case noPermission, nothingFocused, notText, moved, secureInput, notTaken, heldTooLong, remote }
 }
 
 enum InsertPlanner {
@@ -72,6 +75,20 @@ enum InsertPlanner {
         "org.chromium.Chromium", "org.mozilla.firefox", "com.microsoft.edgemac", "company.thebrowser.Browser",
         "com.brave.Browser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi",
     ]
+    static let remoteApps: Set<String> = [
+        "com.microsoft.rdc.macos", "com.microsoft.rdc.osx.beta", "com.microsoft.rdc.mac", "com.apple.ScreenSharing",
+        "com.vmware.fusion", "com.vmware.horizon", "com.omnissa.horizon.client.mac", "com.utmapp.UTM",
+        "org.virtualbox.app.VirtualBoxVM", "com.citrix.receiver.icaviewer.mac", "com.p5sys.jump.mac.viewer",
+        "com.edovia.screens.mac", "com.edovia.screens5.mac", "com.philandro.anydesk", "com.teamviewer.TeamViewer",
+        "com.realvnc.vncviewer", "com.amazon.workspaces", "com.lemonmojo.RoyalTSX.App",
+    ]
+
+    static func isRemote(_ app: String) -> Bool { remoteApps.contains(app) || app.hasPrefix("com.parallels.") }
+
+    static func isText(role: String?, subrole: String?) -> Bool {
+        guard let role else { return false }
+        return textRoles.contains(role) || subrole == "AXSearchField"
+    }
 
     static func plan(_ focus: FocusSnapshot?, trusted: Bool, expected: FocusTarget? = nil) -> InsertPlan {
         guard trusted else { return .keepReady(.noPermission) }
@@ -79,9 +96,10 @@ enum InsertPlanner {
         if let expected, expected.differs(from: focus.target) { return .keepReady(.moved) }
         if focus.isPassword { return .refuse }
         if focus.secureInput { return .keepReady(.secureInput) }
+        if focus.remote { return .keepReady(.remote) }
         if focus.ownApp { return focus.ownField == .text ? .paste : .keepReady(.notText) }
         guard let role = focus.role else { return .paste }
-        let text = textRoles.contains(role) || focus.subrole == "AXSearchField"
+        let text = isText(role: role, subrole: focus.subrole)
         if !text && notTextRoles.contains(role) { return .keepReady(.notText) }
         if !text && focus.app == finder { return .keepReady(.notText) }
         if text && !focus.inWeb && focus.canSetSelectedText && focus.length != nil { return .accessibility }
@@ -111,6 +129,17 @@ enum ClipboardRead: Equatable {
     }
 }
 
+enum ClipboardHolds: Equatable { case nothing, tembr, other }
+
+enum ClipboardAsk: Equatable {
+    case read, copyFirst, openSettings
+
+    static func next(behavior: Int?, holds: ClipboardHolds) -> ClipboardAsk {
+        guard behavior == 0 else { return .openSettings }
+        return holds == .other ? .read : .copyFirst
+    }
+}
+
 // MARK: - When the clipboard comes back after a paste
 
 enum PasteClock {
@@ -119,6 +148,7 @@ enum PasteClock {
     static let soonestSlow = 1.5
     static let limit = 3.0
     static let limitSlow = 5.0
+    static let recheck = 0.1
 
     static func limit(slow: Bool) -> Double { slow ? limitSlow : limit }
 
@@ -148,11 +178,15 @@ protocol FocusSource: AnyObject {
 protocol PasteTarget: AnyObject {
     var changeCount: Int { get }
     var reading: ClipboardRead { get }
+    var behavior: Int? { get }
+    var holds: ClipboardHolds { get }
+    func readOnce() -> ClipboardRead
     func save() -> [[String: Data]]?
     func put(_ text: String) -> Int
     func offer(_ text: String, onRead: @escaping @MainActor () -> Void) -> Int
     func restore(_ items: [[String: Data]])
     func pressPaste() -> Bool
+    func forget()
 }
 
 // MARK: - Putting the text in
@@ -173,14 +207,16 @@ final class TextInserter {
         let saved: [[String: Data]]?
         let slow: Bool
         let at: Date
+        let before: FocusSnapshot?
         var mine = 0
         var read = false
 
-        init(text: String, saved: [[String: Data]]?, slow: Bool, at: Date) {
+        init(text: String, saved: [[String: Data]]?, slow: Bool, at: Date, before: FocusSnapshot?) {
             self.text = text
             self.saved = saved
             self.slow = slow
             self.at = at
+            self.before = before?.length == nil ? nil : before
         }
     }
 
@@ -211,16 +247,16 @@ final class TextInserter {
         case .keepReady(let reason):
             done(keep(raw, reason))
         case .paste:
-            paste(text, slow: slow, done: done)
+            paste(text, slow: slow, before: snapshot, done: done)
         case .accessibility:
-            guard let snapshot, focus.setSelectedText(text) else { paste(text, slow: slow, done: done); return }
+            guard let snapshot, focus.setSelectedText(text) else { paste(text, slow: slow, before: snapshot, done: done); return }
             later(Self.checkAfter) { [self] in
                 let now = focus.measure()
                 if InsertPlanner.inserted(before: snapshot, length: now.length, selection: now.selection) {
                     done(.typed)
                 } else {
                     debugLog("dictation: the app ignored the text, pasting instead")
-                    paste(text, slow: slow, done: done)
+                    paste(text, slow: slow, before: snapshot, done: done)
                 }
             }
         }
@@ -232,6 +268,14 @@ final class TextInserter {
         return .copied(reason)
     }
 
+    func forget() {
+        if let run = current, board.changeCount == run.mine {
+            if let saved = run.saved { board.restore(saved) } else { _ = board.put(run.text) }
+        }
+        current = nil
+        board.forget()
+    }
+
     private func giveBack() -> [[String: Data]]? {
         defer { current = nil }
         if let last = current, board.changeCount == last.mine { return last.saved }
@@ -239,8 +283,8 @@ final class TextInserter {
         return PasteClock.keepable(items) ? items : nil
     }
 
-    private func paste(_ text: String, slow: Bool, done: @escaping @MainActor (Outcome) -> Void) {
-        let run = Paste(text: text, saved: giveBack(), slow: slow, at: clock())
+    private func paste(_ text: String, slow: Bool, before: FocusSnapshot?, done: @escaping @MainActor (Outcome) -> Void) {
+        let run = Paste(text: text, saved: giveBack(), slow: slow, at: clock(), before: before)
         current = run
         run.mine = board.offer(text) { [weak self, weak run] in
             guard let self, let run else { return }
@@ -268,11 +312,20 @@ final class TextInserter {
         debugLog(String(format: "dictation: the app took the text %.2f s after ⌘V", after))
         done(.pasted(kept: run.saved == nil))
         guard let saved = run.saved else { current = nil; return }
-        later(PasteClock.restoreDelay(readAfter: after, slow: run.slow)) { [weak self] in
-            guard let self, self.current === run else { return }
-            self.current = nil
-            if self.board.changeCount == run.mine { self.board.restore(saved) }
+        later(PasteClock.restoreDelay(readAfter: after, slow: run.slow)) { [weak self] in self?.restoreWhenInserted(saved, after: run) }
+    }
+
+    private func restoreWhenInserted(_ saved: [[String: Data]], after run: Paste) {
+        guard current === run else { return }
+        if let before = run.before, clock().timeIntervalSince(run.at) < PasteClock.limit(slow: run.slow) {
+            let now = focus.measure()
+            if !InsertPlanner.inserted(before: before, length: now.length, selection: now.selection) {
+                later(PasteClock.recheck) { [weak self] in self?.restoreWhenInserted(saved, after: run) }
+                return
+            }
         }
+        current = nil
+        if board.changeCount == run.mine { board.restore(saved) }
     }
 }
 
@@ -298,8 +351,9 @@ final class SystemFocus: FocusSource {
     func target() -> FocusTarget? {
         guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
         var t = FocusTarget(pid: front.processIdentifier)
-        guard trusted, front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return t }
-        t.element = Self.focused().map(FocusElement.init)
+        guard trusted, front.processIdentifier != ProcessInfo.processInfo.processIdentifier, let el = Self.focused() else { return t }
+        t.element = FocusElement(raw: el)
+        t.text = InsertPlanner.isText(role: Self.string(el, kAXRoleAttribute), subrole: Self.string(el, kAXSubroleAttribute))
         return t
     }
 
@@ -421,6 +475,7 @@ final class SystemPasteboard: PasteTarget {
     static let concealed = NSPasteboard.PasteboardType(PasteClock.concealed)
     static let generated = NSPasteboard.PasteboardType("org.nspasteboard.AutoGeneratedType")
     static let markers = [transient, concealed, generated]
+    static let own = NSPasteboard.PasteboardType("com.tembrvoice.dictation")
     static let saveSeconds = 0.5
     static let saveBytes = 32 << 20
     static let freeKey = "dictationClipboardFreeOn"
@@ -429,10 +484,20 @@ final class SystemPasteboard: PasteTarget {
         let text: String
         private let lock = NSLock()
         private var onRead: (@MainActor () -> Void)?
+        private var onFinished: (@MainActor () -> Void)?
 
-        init(text: String, onRead: @escaping @MainActor () -> Void) {
+        init(text: String, onRead: @escaping @MainActor () -> Void, onFinished: @escaping @MainActor () -> Void) {
             self.text = text
             self.onRead = onRead
+            self.onFinished = onFinished
+        }
+
+        private static func onMain(_ work: @escaping @MainActor () -> Void) {
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { work() }
+            } else {
+                DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
+            }
         }
 
         func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
@@ -441,18 +506,23 @@ final class SystemPasteboard: PasteTarget {
                 defer { onRead = nil }
                 return onRead
             }) else { return }
-            if Thread.isMainThread {
-                MainActor.assumeIsolated { read() }
-            } else {
-                DispatchQueue.main.async { MainActor.assumeIsolated { read() } }
-            }
+            Self.onMain(read)
         }
 
+        func pasteboardFinishedWithDataProvider(_ pasteboard: NSPasteboard) {
+            guard let finished = lock.withLock({ () -> (@MainActor () -> Void)? in
+                defer { onFinished = nil }
+                return onFinished
+            }) else { return }
+            Self.onMain(finished)
+        }
     }
 
     private let board: NSPasteboard
     private let defaults: UserDefaults
-    private var offers: [Offer] = []
+    private var current: (number: Int, offer: Offer)?
+    private var offers = 0
+    private var lastWrite: Int?
 
     init(_ board: NSPasteboard = .general, defaults: UserDefaults = .standard) {
         self.board = board
@@ -473,7 +543,15 @@ final class SystemPasteboard: PasteTarget {
                              freeHere: defaults.string(forKey: Self.freeKey) == Self.system)
     }
 
-    func askOnce() -> ClipboardRead {
+    var holds: ClipboardHolds {
+        let items = board.pasteboardItems ?? []
+        guard items.contains(where: { !$0.types.isEmpty }) else { return .nothing }
+        if board.changeCount == lastWrite { return .tembr }
+        return items.contains { $0.types.contains(Self.own) } ? .tembr : .other
+    }
+
+    func readOnce() -> ClipboardRead {
+        guard behavior == 0, holds == .other else { return reading }
         let first = board.pasteboardItems?.first
         let data = first.flatMap { item in item.types.first.flatMap { item.data(forType: $0) } }
         if data != nil, behavior == 0 { defaults.set(Self.system, forKey: Self.freeKey) }
@@ -505,19 +583,30 @@ final class SystemPasteboard: PasteTarget {
     func put(_ text: String) -> Int {
         board.clearContents()
         board.setString(text, forType: .string)
+        board.setData(Data(), forType: Self.own)
+        lastWrite = board.changeCount
         return board.changeCount
     }
 
     func offer(_ text: String, onRead: @escaping @MainActor () -> Void) -> Int {
         _ = board.prepareForNewContents(with: .currentHostOnly)
-        let offer = Offer(text: text, onRead: onRead)
-        offers = Array((offers + [offer]).suffix(4))
+        offers += 1
+        let number = offers
+        let offer = Offer(text: text, onRead: onRead) { [weak self] in
+            if self?.current?.number == number { self?.current = nil }
+        }
+        current = (number, offer)
         let item = NSPasteboardItem()
         item.setDataProvider(offer, forTypes: [.string])
-        Self.markers.forEach { item.setData(Data(), forType: $0) }
+        (Self.markers + [Self.own]).forEach { item.setData(Data(), forType: $0) }
         board.writeObjects([item])
+        lastWrite = board.changeCount
         return board.changeCount
     }
+
+    var holdsOffer: Bool { current != nil }
+
+    func forget() { current = nil }
 
     func restore(_ items: [[String: Data]]) {
         _ = board.prepareForNewContents(with: .currentHostOnly)
@@ -527,6 +616,7 @@ final class SystemPasteboard: PasteTarget {
             return item
         }
         if !restored.isEmpty { board.writeObjects(restored) }
+        lastWrite = board.changeCount
     }
 
     func pressPaste() -> Bool {

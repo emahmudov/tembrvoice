@@ -47,6 +47,30 @@ import Testing
         return run
     }
 
+    private func converted(_ ring: ForwardRing, seconds: Double, outRate: Double, drift: Double = 0, warmUp: Double = 0) -> Run {
+        var run = Run()
+        let inChunk = Int(VoiceForwarder.ioFrames(at: ring.rate))
+        let cycle = Double(VoiceForwarder.ioFrames(at: outRate)) / outRate
+        let need = cycle * ring.rate
+        var tIn = 0.0, tOut = 0.003, cycles = 0.0, sent = 0
+        while min(tIn, tOut) < seconds {
+            if tIn <= tOut {
+                feed(ring, (0..<inChunk).map { Float(run.produced + $0 + 1) })
+                run.produced += inChunk
+                tIn += Double(inChunk) / (ring.rate * (1 + drift))
+            } else {
+                if run.slipsAtMark == nil, tOut >= warmUp { run.slipsAtMark = ring.stats.slips }
+                cycles += 1
+                let n = Int((cycles * need).rounded(.down)) - sent
+                sent += n
+                run.fills.append(ring.count)
+                _ = take(ring, n)
+                tOut += cycle
+            }
+        }
+        return run
+    }
+
     @Test func waitsForItsTargetThenPlaysTheVoiceInOrder() throws {
         let ring = ForwardRing(rate: 48_000)
         let run = stream(ring, seconds: 2)
@@ -200,6 +224,42 @@ import Testing
             #expect(s.resyncs == 0, "drift \(drift)")
             #expect(abs(Double(slips) / 60 - 8) < 1, "drift \(drift): \(slips) slips")
             #expect(Double(run.fills.max()!) / 16_000 < 0.04, "drift \(drift)")
+        }
+    }
+
+    @Test func aMicAtAnotherRateThanBlackHoleDoesNotSlipWithoutDrift() {
+        for (mic, out) in [(16_000.0, 48_000.0), (22_050.0, 48_000.0), (32_000.0, 48_000.0), (44_100.0, 48_000.0),
+                           (48_000.0, 44_100.0), (24_000.0, 48_000.0), (48_000.0, 48_000.0)] {
+            let ring = ForwardRing(rate: mic)
+            let run = converted(ring, seconds: 60, outRate: out, warmUp: 5)
+            let s = ring.stats
+            let slips = s.slips - (run.slipsAtMark ?? 0)
+            #expect(slips == 0, "\(Int(mic)) Hz mic into BlackHole at \(Int(out)) Hz: \(slips) slips in 55 s")
+            #expect(s.underruns == 0, "\(Int(mic)) Hz mic into BlackHole at \(Int(out)) Hz")
+            #expect(s.resyncs == 0, "\(Int(mic)) Hz mic into BlackHole at \(Int(out)) Hz")
+            let late = run.fills.suffix(5000)
+            #expect(Double(late.reduce(0, +)) / Double(late.count) / mic < 0.02, "\(Int(mic)) Hz mic into BlackHole at \(Int(out)) Hz")
+        }
+    }
+
+    @Test func clockDriftIsFollowedAtItsOwnRateWithoutRunningDry() {
+        let cases: [(mic: Double, out: Double, drift: Double)] = [
+            (44_100, 48_000, 0.00005), (44_100, 48_000, 0.0005), (44_100, 48_000, -0.0005), (16_000, 48_000, 0.0005),
+            (16_000, 48_000, -0.0005), (48_000, 44_100, -0.0005), (48_000, 48_000, -0.0005), (48_000, 48_000, 0.0005),
+            (24_000, 48_000, -0.0005), (48_000, 48_000, -0.00005),
+        ]
+        for c in cases {
+            let ring = ForwardRing(rate: c.mic)
+            let run = converted(ring, seconds: 160, outRate: c.out, drift: c.drift, warmUp: 40)
+            let s = ring.stats
+            let slips = Double(s.slips - (run.slipsAtMark ?? 0))
+            let drifted = abs(c.drift) * c.mic * 120
+            let name = "\(Int(c.mic)) Hz mic into BlackHole at \(Int(c.out)) Hz, drift \(c.drift)"
+            #expect(s.underruns == 0, "\(name)")
+            #expect(s.resyncs == 0, "\(name)")
+            #expect(abs(slips - drifted) <= max(Double(VoiceForwarder.ioFrames(at: c.mic)), drifted * 0.1),
+                    "\(name): \(slips) slips in 120 s for \(drifted) frames of drift")
+            #expect(Double(run.fills.max()!) / c.mic < 0.04, "\(name)")
         }
     }
 

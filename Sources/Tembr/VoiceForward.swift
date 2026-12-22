@@ -147,12 +147,23 @@ final class ForwardRing {
         var largestRead: Int
     }
 
-    struct Largest {
+    struct Sizes {
         private var now = 0
         private var before = 0
+        private var least = Int.max
+        private var leastBefore = Int.max
         var frames: Int { max(now, before) }
-        mutating func add(_ n: Int) { now = max(now, n) }
-        mutating func turn() { before = now; now = 0 }
+        var varies: Bool { min(least, leastBefore) < frames }
+        mutating func add(_ n: Int) {
+            now = max(now, n)
+            least = min(least, n)
+        }
+        mutating func turn() {
+            before = now
+            now = 0
+            leastBefore = least
+            least = .max
+        }
     }
 
     let rate: Double
@@ -176,8 +187,8 @@ final class ForwardRing {
     private var underruns = 0
     private var slips = 0
     private var resyncs = 0
-    private var writes = Largest()
-    private var reads = Largest()
+    private var writes = Sizes()
+    private var reads = Sizes()
     private var calm = 0
 
     init(rate: Double, target: Double = 0.008, margin: Double = 0.0015, highest: Double = 0.06,
@@ -209,10 +220,14 @@ final class ForwardRing {
     private var floor: Int { max(base, reads.frames + writes.frames + slack + margin) }
     private var ceiling: Int { max(highest, floor + highest / 3) }
     private var below: Int { max(slack, (writes.frames - min(reads.frames, writes.frames)) / 2) }
+    private var above: Int {
+        guard reads.varies else { return target + slack }
+        return max(target + slack, target - below + min(writes.frames, reads.frames))
+    }
 
     func restart() {
         priming = true
-        reads = Largest()
+        reads = Sizes()
         calm = 0
         target = base
     }
@@ -250,7 +265,7 @@ final class ForwardRing {
         }
         level += (Double(count) - level) * 0.02
         var consume = n
-        if level > Double(target + slack), count > n {
+        if level > Double(above), count > n {
             consume = n + 1
             level -= 1
             slips += 1

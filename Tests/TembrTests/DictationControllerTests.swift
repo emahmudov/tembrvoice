@@ -569,6 +569,53 @@ final class DictationRig {
         #expect(rig.notice == Dictation.copiedMessage(.moved))
     }
 
+    @Test func aPressInAnElectronAppTurnsOnNothingUntilTextGoesIn() async {
+        let slack = FocusSnapshot(app: "com.tinyspeck.slackmacgap", role: "AXGroup", pid: 910, electron: true,
+                                  window: "general (Channel) - Acme - Slack")
+        let rig = DictationRig(field: slack)
+        rig.dictation.keyDown()
+        rig.now = rig.now.addingTimeInterval(0.2)
+        rig.dictation.keyUp()
+        await rig.settle()
+        #expect(rig.focus.prepared == 1)
+        #expect(rig.focus.woke.isEmpty)
+
+        await rig.hold()
+        rig.dictation.cancelled(byEscape: true)
+        rig.dictation.keyUp()
+        await rig.settle()
+        #expect(rig.focus.prepared == 2)
+        #expect(rig.focus.woke.isEmpty)
+
+        await rig.hold()
+        await rig.release()
+        #expect(rig.focus.woke.isEmpty)
+        await rig.answer("On my way.")
+        #expect(rig.board.pastes == 1)
+        #expect(rig.focus.woke == [910])
+    }
+
+    @Test func aSlowReadInSlackAfterTheReleaseStillPastes() async {
+        var slack = DictationRig.field(pid: 920, app: "com.tinyspeck.slackmacgap")
+        slack.electron = true
+        slack.element = FocusElement(raw: AXUIElementCreateApplication(9201))
+        slack.window = "general (Channel) - Acme - Slack"
+        let rig = DictationRig(field: slack)
+        await rig.hold()
+        await rig.release()
+        rig.focus.focused = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 920, electron: true, stalled: true)
+        await rig.answer("On my way.")
+        #expect(rig.board.pastes == 1)
+        #expect(rig.notice != Dictation.copiedMessage(.moved))
+
+        rig.focus.focused = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 920, electron: true)
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Still here.")
+        #expect(rig.board.pastes == 1)
+        #expect(rig.notice == Dictation.copiedMessage(.moved))
+    }
+
     @Test func pasteLastWaitsUntilTheAppIsInFront() async {
         let me = ProcessInfo.processInfo.processIdentifier
         let rig = DictationRig(field: DictationRig.field(pid: me))

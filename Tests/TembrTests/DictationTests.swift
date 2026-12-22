@@ -277,6 +277,7 @@ final class FocusFake: FocusSource {
     var targets: [FocusTarget] = []
     var targetReads = 0
     var prepared = 0
+    var woke: [pid_t] = []
     var accepts = true
     var applies = true
     var stalls = false
@@ -303,6 +304,8 @@ final class FocusFake: FocusSource {
         prepared += 1
         done(target())
     }
+
+    func wake(_ pid: pid_t) { woke.append(pid) }
 
     func pasted(_ text: String) {
         guard let l = length, let s = selection else { return }
@@ -718,6 +721,88 @@ final class LaterFake {
         var renamed = notes
         renamed.window = "Groceries — Edited"
         #expect(!notes.target.differs(from: renamed.target))
+    }
+
+    @Test func aSlowReadInAnElectronAppIsNotAMove() {
+        var slack = field(app: "com.tinyspeck.slackmacgap", pid: 640)
+        slack.electron = true
+        slack.element = FocusElement(raw: AXUIElementCreateApplication(641))
+        slack.window = "general (Channel) - Acme - Slack"
+        let busy = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 640, electron: true, stalled: true)
+        #expect(!slack.target.differs(from: busy.target))
+        #expect(InsertPlanner.plan(busy, trusted: true, expected: slack.target) == .paste)
+
+        var gone = busy
+        gone.stalled = false
+        #expect(slack.target.differs(from: gone.target))
+        #expect(InsertPlanner.plan(gone, trusted: true, expected: slack.target) == .keepReady(.moved))
+
+        var elsewhere = busy
+        elsewhere.pid = 777
+        #expect(InsertPlanner.plan(elsewhere, trusted: true, expected: slack.target) == .keepReady(.moved))
+        var secure = busy
+        secure.secureInput = true
+        #expect(InsertPlanner.plan(secure, trusted: true, expected: slack.target) == .keepReady(.secureInput))
+
+        let board = BoardFake()
+        let focus = FocusFake(busy)
+        let inserter = TextInserter(focus: focus, board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        var outcome: TextInserter.Outcome?
+        inserter.insert("On my way.", expecting: slack.target) { outcome = $0 }
+        #expect(board.pastes == 1 && board.offered)
+        board.appReads()
+        #expect(outcome == .pasted(kept: false))
+        later.advance(PasteClock.soonestSlow + 0.01)
+        #expect(board.text == "the user's own copy")
+    }
+
+    @Test func onlyTextGoingIntoAnElectronAppTurnsOnItsAccessibility() {
+        var canvas = FocusSnapshot(app: "com.figma.Desktop", role: "AXGroup", pid: 660, electron: true)
+        #expect(InsertPlanner.wakes(canvas, plan: .paste))
+        #expect(!InsertPlanner.wakes(canvas, plan: .keepReady(.moved)))
+        #expect(!InsertPlanner.wakes(canvas, plan: .keepReady(.secureInput)))
+        #expect(!InsertPlanner.wakes(canvas, plan: .refuse))
+        #expect(!InsertPlanner.wakes(nil, plan: .paste))
+        var field = canvas
+        field.role = "AXTextArea"
+        #expect(!InsertPlanner.wakes(field, plan: .paste))
+        var code = canvas
+        code.editor = true
+        #expect(!InsertPlanner.wakes(code, plan: .paste))
+        #expect(!InsertPlanner.wakes(FocusSnapshot(app: "com.apple.Notes", role: "AXGroup", pid: 661), plan: .paste))
+
+        let focus = FocusFake(canvas)
+        _ = run(TextInserter(focus: focus, board: BoardFake()), "Hello.")
+        #expect(focus.woke == [660])
+        let moved = FocusFake(canvas)
+        _ = run(TextInserter(focus: moved, board: BoardFake()), "Hello.", expecting: FocusTarget(pid: 999))
+        #expect(moved.woke.isEmpty)
+        canvas.secureInput = true
+        let secure = FocusFake(canvas)
+        _ = run(TextInserter(focus: secure, board: BoardFake()), "Hello.")
+        #expect(secure.woke.isEmpty)
+    }
+
+    @Test func anElectronAppThatDoesNotAnswerInTimeIsAskedAgainLater() {
+        let pid: pid_t = 99_101
+        var calls = 0
+        #expect(ElectronAccess.needed(pid))
+        let timedOut = ElectronAccess.turnOn(pid, using: { _ in calls += 1; return .cannotComplete })
+        #expect(!timedOut)
+        #expect(ElectronAccess.needed(pid))
+        let answered = ElectronAccess.turnOn(pid, using: { _ in calls += 1; return .success })
+        #expect(answered)
+        #expect(!ElectronAccess.needed(pid))
+        let again = ElectronAccess.turnOn(pid, using: { _ in calls += 1; return .success })
+        #expect(!again)
+        #expect(calls == 2)
+
+        let old: pid_t = 99_102
+        let unsupported = ElectronAccess.turnOn(old, using: { _ in .attributeUnsupported })
+        #expect(!unsupported)
+        #expect(!ElectronAccess.needed(old))
     }
 
     @Test func remoteDesktopsAndVirtualMachinesGetAPlainCopy() {

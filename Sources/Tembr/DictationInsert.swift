@@ -16,12 +16,13 @@ struct FocusTarget: Equatable {
     var text = false
     var window: String?
     var electron = false
+    var stalled = false
 
     func differs(from now: FocusTarget) -> Bool {
         if let pid, let other = now.pid, pid != other { return true }
         if electron, let window, let other = now.window, InsertPlanner.windowName(window) != InsertPlanner.windowName(other) { return true }
         guard text, let element else { return false }
-        guard let other = now.element else { return electron }
+        guard let other = now.element else { return electron && !now.stalled }
         return element != other
     }
 }
@@ -44,6 +45,7 @@ struct FocusSnapshot: Equatable {
     var window: String?
     var page: String?
     var editor = false
+    var stalled = false
 
     enum OwnField: Equatable { case none, text, secure }
 
@@ -52,7 +54,8 @@ struct FocusSnapshot: Equatable {
     }
 
     var target: FocusTarget {
-        FocusTarget(pid: pid, element: element, text: InsertPlanner.isText(role: role, subrole: subrole), window: window, electron: electron)
+        FocusTarget(pid: pid, element: element, text: InsertPlanner.isText(role: role, subrole: subrole), window: window, electron: electron,
+                    stalled: stalled)
     }
 
     var remote: Bool { InsertPlanner.isRemote(app ?? "") || InsertPlanner.remotePages.contains(page ?? "") }
@@ -134,6 +137,11 @@ enum InsertPlanner {
         return .paste
     }
 
+    static func wakes(_ focus: FocusSnapshot?, plan: InsertPlan) -> Bool {
+        guard let focus, focus.pid != nil, focus.electron, !focus.editor, plan == .paste else { return false }
+        return !isText(role: focus.role, subrole: focus.subrole)
+    }
+
     static func inserted(before: FocusSnapshot, length: Int?, selection: NSRange?) -> Bool {
         guard let old = before.length, let new = length else { return false }
         if new != old { return true }
@@ -199,6 +207,7 @@ protocol FocusSource: AnyObject {
     func snapshot() -> FocusSnapshot?
     func target() -> FocusTarget?
     func prepare(_ done: @escaping @MainActor (FocusTarget?) -> Void)
+    func wake(_ pid: pid_t)
     func setSelectedText(_ text: String) -> Bool
     func measure() -> FocusReading
 }
@@ -272,7 +281,8 @@ final class TextInserter {
         let plan = InsertPlanner.plan(snapshot, trusted: focus.trusted, expected: expected)
         let text = DictationSpacing.adjust(raw, after: snapshot?.before)
         let slow = snapshot?.slowPaste ?? false
-        debugLog("dictation: insert plan \(plan) role=\(snapshot?.role ?? "-")\(slow ? " slow" : "")\(snapshot?.hiddenInput == true ? " hidden input" : "") \(text.count) chars")
+        debugLog("dictation: insert plan \(plan) role=\(snapshot?.role ?? "-")\(slow ? " slow" : "")\(snapshot?.hiddenInput == true ? " hidden input" : "")\(snapshot?.stalled == true ? " stalled" : "") \(text.count) chars")
+        if InsertPlanner.wakes(snapshot, plan: plan), let pid = snapshot?.pid { focus.wake(pid) }
         switch plan {
         case .refuse:
             done(.refused)
@@ -379,7 +389,6 @@ final class SystemFocus: FocusSource {
 
     private final class Found: @unchecked Sendable {
         var target: FocusTarget?
-        var woke = false
     }
 
     private var element: AXUIElement?
@@ -416,6 +425,7 @@ final class SystemFocus: FocusSource {
             t.text = InsertPlanner.isText(role: read.string(el, kAXRoleAttribute), subrole: read.string(el, kAXSubroleAttribute))
         }
         if kind.electron { t.window = read.windowTitle(pid) }
+        t.stalled = read.stalled
         return t
     }
 
@@ -430,19 +440,21 @@ final class SystemFocus: FocusSource {
 
     func prepare(_ done: @escaping @MainActor (FocusTarget?) -> Void) {
         guard let front = NSWorkspace.shared.frontmostApplication else { return done(nil) }
-        let pid = front.processIdentifier, kind = Self.kind(of: front), name = front.bundleIdentifier ?? "?"
+        let pid = front.processIdentifier, kind = Self.kind(of: front)
         guard trusted, pid != ProcessInfo.processInfo.processIdentifier else { return done(FocusTarget(pid: pid, electron: kind.electron)) }
         let found = Found()
         Self.queue.async {
-            let t = Self.read(pid: pid, kind: kind)
-            found.woke = kind.electron && !kind.editor && !t.text && ElectronAccess.turnOn(pid)
-            found.target = t
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    if found.woke { debugLog("dictation: turned on accessibility in \(name) so Tembr can see where the text goes") }
-                    done(found.target)
-                }
-            }
+            found.target = Self.read(pid: pid, kind: kind)
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(found.target) } }
+        }
+    }
+
+    func wake(_ pid: pid_t) {
+        guard trusted, ElectronAccess.needed(pid) else { return }
+        let name = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "?"
+        Self.queue.async {
+            guard ElectronAccess.turnOn(pid) else { return }
+            DispatchQueue.main.async { debugLog("dictation: turned on accessibility in \(name) so Tembr can see where the next dictation goes") }
         }
     }
 
@@ -463,6 +475,8 @@ final class SystemFocus: FocusSource {
         let read = AXRead()
         guard let el = read.focused() else {
             if kind.electron { s.window = read.windowTitle(front.processIdentifier) }
+            s.stalled = read.stalled
+            if read.stalled { debugLog("dictation: the app was slow to answer, Tembr doesn't know where the cursor is") }
             return s
         }
         element = el
@@ -480,6 +494,7 @@ final class SystemFocus: FocusSource {
             s.before = read.text(el, in: NSRange(location: sel.location - 1, length: 1))
         }
         if kind.electron { s.window = read.windowTitle(front.processIdentifier) }
+        s.stalled = read.stalled
         if read.stalled { debugLog("dictation: the app was slow to answer, Tembr read less about the field") }
         return s
     }
@@ -587,13 +602,21 @@ final class AXRead {
 enum ElectronAccess {
     static let attribute = "AXManualAccessibility"
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var asked: Set<pid_t> = []
+    nonisolated(unsafe) private static var done: Set<pid_t> = []
 
-    static func turnOn(_ pid: pid_t) -> Bool {
-        guard lock.withLock({ asked.insert(pid).inserted }) else { return false }
+    static func needed(_ pid: pid_t) -> Bool { lock.withLock { !done.contains(pid) } }
+
+    static func turnOn(_ pid: pid_t, using call: (pid_t) -> AXError = ElectronAccess.ask) -> Bool {
+        guard needed(pid) else { return false }
+        let result = call(pid)
+        if result != .cannotComplete && result != .apiDisabled { lock.withLock { _ = done.insert(pid) } }
+        return result == .success
+    }
+
+    static func ask(_ pid: pid_t) -> AXError {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, AXRead.timeout)
-        return AXUIElementSetAttributeValue(app, attribute as CFString, kCFBooleanTrue) == .success
+        return AXUIElementSetAttributeValue(app, attribute as CFString, kCFBooleanTrue)
     }
 }
 

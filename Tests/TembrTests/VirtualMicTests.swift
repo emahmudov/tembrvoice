@@ -45,7 +45,7 @@ final class FakePackage: URLProtocol, @unchecked Sendable {
         var leftovers: [String]
     }
 
-    private func install(_ package: URL, sha256: String, appleScript: Bool = false) throws -> Install {
+    private func install(_ package: URL, sha256: String, appleScript: Bool = false, hasher: String = VirtualMicInstaller.hasher) throws -> Install {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("tembr-root-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
@@ -56,7 +56,7 @@ final class FakePackage: URLProtocol, @unchecked Sendable {
             .write(to: fake, atomically: true, encoding: .utf8)
         chmod(fake.path, 0o755)
         let command = VirtualMicInstaller.installCommand(package: package.path, sha256: sha256, under: base.path,
-                                                         installer: fake.path, then: "/usr/bin/touch '\(restarted.path)'")
+                                                         installer: fake.path, then: "/usr/bin/touch '\(restarted.path)'", hasher: hasher)
         var status: Int32 = 0
         if appleScript {
             var error: NSDictionary?
@@ -119,6 +119,17 @@ final class FakePackage: URLProtocol, @unchecked Sendable {
         #expect(script.status == 0 && script.installer.first == pkg.sha256 && script.restarted)
         let wrong = try install(pkg.url, sha256: String(repeating: "0", count: 64), appleScript: true)
         #expect(wrong.status == Int32(VirtualMicInstaller.checkFailed) && wrong.installer.isEmpty)
+    }
+
+    @Test func withoutTheSystemHasherTheCheckFallsBackToShasum() throws {
+        let pkg = try package("the driver")
+        defer { try? FileManager.default.removeItem(at: pkg.url.deletingLastPathComponent().deletingLastPathComponent()) }
+        #expect(FileManager.default.isExecutableFile(atPath: VirtualMicInstaller.hasher))
+        let fallback = try install(pkg.url, sha256: pkg.sha256, hasher: "/nonexistent/sha256")
+        #expect(fallback.status == 0 && fallback.installer.first == pkg.sha256 && fallback.restarted)
+        let wrong = try install(pkg.url, sha256: String(repeating: "0", count: 64), hasher: "/nonexistent/sha256")
+        #expect(wrong.status == Int32(VirtualMicInstaller.checkFailed) && wrong.installer.isEmpty && !wrong.restarted)
+        #expect(!VirtualMicInstaller.installCommand(package: "/x.pkg", sha256: "ab").contains("shasum -a 256 -c"))
     }
 
     @Test func theAdminPromptNamesThePackage() {

@@ -109,13 +109,17 @@ final class VirtualMicInstaller: ObservableObject {
         "\(appDisplayName) wants to install BlackHole 2ch, the free virtual microphone from Existential Audio, so people in the call can hear your translation."
     }
 
+    nonisolated static let hasher = "/sbin/sha256"
+
     nonisolated static func installCommand(package: String, sha256: String, under base: String = "/private/var/tmp",
-                                           installer: String = "/usr/sbin/installer", then restart: String = restartAudio) -> String {
+                                           installer: String = "/usr/sbin/installer", then restart: String = restartAudio,
+                                           hasher: String = hasher) -> String {
         let steps = [
             "d=$(/usr/bin/mktemp -d \(shellQuote(base + "/" + Brand.slug + "-mic.XXXXXX"))) || exit 1",
             "p=\"$d/BlackHole2ch.pkg\"",
-            "if /bin/cp \(shellQuote(package)) \"$p\" && echo \(shellQuote(sha256 + "  "))\"$p\" | /usr/bin/shasum -a 256 -c - >/dev/null; "
-                + "then \(shellQuote(installer)) -pkg \"$p\" -target /; rc=$?; else rc=\(checkFailed); fi",
+            "h=",
+            "if /bin/cp \(shellQuote(package)) \"$p\"; then h=$(\(shellQuote(hasher)) -q \"$p\" 2>/dev/null || /usr/bin/shasum -a 256 \"$p\" | /usr/bin/cut -d ' ' -f 1); fi",
+            "if [ \"$h\" = \(shellQuote(sha256)) ]; then \(shellQuote(installer)) -pkg \"$p\" -target /; rc=$?; else rc=\(checkFailed); fi",
             "/bin/rm -rf \"$d\"",
             "[ \"$rc\" -eq 0 ] || exit \"$rc\"",
             restart,

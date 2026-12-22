@@ -23,10 +23,6 @@ enum VoiceForward {
         }
     }
 
-    static func open(phase: SpeakEngine.Phase, testing: Bool, playing: Bool, paused: Bool = false) -> Bool {
-        phase == .idle && !testing && !playing && !paused
-    }
-
     static func warnsOnQuit(forwarding: Bool, relaunching: Bool, systemQuit: Bool) -> Bool {
         forwarding && !relaunching && !systemQuit
     }
@@ -50,6 +46,44 @@ struct ForwardPause: Hashable, Sendable {
     init(_ reason: String) { self.reason = reason }
 
     static let dictation = ForwardPause("dictation")
+    static let soundTest = ForwardPause("the sound test")
+}
+
+struct ForwardHold: Equatable {
+    static let tail: TimeInterval = 0.15
+
+    var key = false
+    var turn = false
+    var paused = false
+    var voiceUntil = Date.distantPast
+
+    var reopens: Date { voiceUntil.addingTimeInterval(Self.tail) }
+
+    func holds(at now: Date) -> Bool { key || turn || paused || now < reopens }
+
+    func timer(at now: Date) -> Date? { !key && !turn && !paused && now < reopens ? reopens : nil }
+
+    func reason(at now: Date) -> String {
+        if paused { return "held" }
+        if key { return "held while the key is down" }
+        if turn { return "held for the translation" }
+        return now < reopens ? "held until the translation has played" : "your voice goes through"
+    }
+}
+
+struct VoiceQueue: Equatable {
+    static let lead: TimeInterval = 0.3
+    private(set) var until = Date.distantPast
+
+    func empty(at now: Date) -> Bool { until < now }
+
+    mutating func start(at now: Date) { until = now.addingTimeInterval(Self.lead) }
+
+    mutating func add(_ seconds: TimeInterval) { until += seconds }
+
+    mutating func played(at now: Date) { until = max(until, now) }
+
+    mutating func flush() { until = .distantPast }
 }
 
 struct ForwardWatch {

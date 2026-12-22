@@ -278,14 +278,106 @@ import Testing
         #expect(!VoiceForward.wanted(callHears: false, mode: .on, handsFree: false, micAllowed: false))
     }
 
-    @Test func yourVoiceGoesThroughOnlyWhenNothingIsBeingTranslated() {
-        #expect(VoiceForward.open(phase: .idle, testing: false, playing: false))
-        for phase in [SpeakEngine.Phase.listening, .translating, .speaking] {
-            #expect(!VoiceForward.open(phase: phase, testing: false, playing: false))
+    @Test func eachReasonHoldsTheVoiceAndOnlyThePlaybackTailEndsOnItsOwn() {
+        let now = Date(timeIntervalSinceReferenceDate: 5_000)
+        #expect(!ForwardHold().holds(at: now))
+        #expect(ForwardHold(key: true).holds(at: now))
+        #expect(ForwardHold(turn: true).holds(at: now))
+        #expect(ForwardHold(paused: true).holds(at: now))
+        let playing = ForwardHold(voiceUntil: now + 1)
+        #expect(playing.holds(at: now + 1 + ForwardHold.tail - 0.001))
+        #expect(!playing.holds(at: now + 1 + ForwardHold.tail))
+        #expect(playing.timer(at: now) == now + 1 + ForwardHold.tail)
+        #expect(ForwardHold(key: true, voiceUntil: now + 1).timer(at: now) == nil)
+        #expect(ForwardHold(voiceUntil: now - 1).timer(at: now) == nil)
+    }
+
+    private func held(_ turn: LiveTurn?, _ queue: VoiceQueue, at now: Date) -> Bool {
+        ForwardHold(turn: turn?.awaiting == true, voiceUntil: queue.until).holds(at: now)
+    }
+
+    @Test func aBurstAfterTheReleaseKeepsYourVoiceHeldUntilItHasPlayed() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 10_000)
+        var turn = LiveTurn(from: "az", to: "en")
+        var queue = VoiceQueue()
+        turn.released = t0
+        #expect(held(turn, queue, at: t0 + 0.2))
+        let burst = t0 + 0.3
+        #expect(queue.empty(at: burst))
+        queue.start(at: burst)
+        for _ in 0..<30 { queue.add(0.1) }
+        turn.firstVoice = burst
+        turn.pressVoice = burst
+        turn.lastVoice = burst
+        let played = burst + VoiceQueue.lead + 3
+        #expect(turn.done(at: burst + LiveTurn.quiet))
+        #expect(held(nil, queue, at: burst + LiveTurn.quiet))
+        #expect(held(nil, queue, at: played + ForwardHold.tail - 0.01))
+        #expect(!held(nil, queue, at: played + ForwardHold.tail + 0.01))
+    }
+
+    @Test func aTranslationAtSpeakingPaceGivesYourVoiceBackRightAfterItEnds() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 10_000)
+        var turn = LiveTurn(from: "az", to: "en")
+        var queue = VoiceQueue()
+        var at = t0 - 1.5
+        queue.start(at: at)
+        turn.firstVoice = at
+        turn.pressVoice = at
+        while at < t0 + 0.95 {
+            if at >= t0, turn.released == nil { turn.released = t0 }
+            queue.add(0.1)
+            turn.lastVoice = at
+            at += 0.1
         }
-        #expect(!VoiceForward.open(phase: .idle, testing: true, playing: false))
-        #expect(!VoiceForward.open(phase: .idle, testing: false, playing: true))
-        #expect(!VoiceForward.open(phase: .idle, testing: false, playing: false, paused: true))
+        let played = queue.until
+        #expect(played > t0 + 1)
+        #expect(held(turn, queue, at: played + ForwardHold.tail - 0.01))
+        #expect(!held(turn, queue, at: played + ForwardHold.tail + 0.01))
+        #expect(!turn.done(at: played + ForwardHold.tail + 0.01))
+    }
+
+    @Test func aLateChunkHoldsYourVoiceAgainBeforeItPlays() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 10_000)
+        var turn = LiveTurn(from: "az", to: "en")
+        var queue = VoiceQueue()
+        turn.released = t0
+        queue.start(at: t0)
+        queue.add(0.5)
+        turn.pressVoice = t0
+        let late = queue.until + ForwardHold.tail + 0.4
+        #expect(!held(turn, queue, at: late))
+        #expect(queue.empty(at: late))
+        queue.start(at: late)
+        #expect(held(turn, queue, at: late))
+        queue.add(0.4)
+        #expect(held(turn, queue, at: late + VoiceQueue.lead + 0.4))
+        #expect(VoiceQueue.lead >= 0.3)
+    }
+
+    @Test func yourVoiceStaysHeldUntilTheTranslationStartsOrTheTurnGivesUp() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 10_000)
+        var turn = LiveTurn(from: "az", to: "en")
+        let queue = VoiceQueue()
+        #expect(!turn.awaiting)
+        turn.released = t0
+        #expect(held(turn, queue, at: t0 + LiveTurn.patience - 0.1))
+        #expect(turn.done(at: t0 + LiveTurn.patience))
+        #expect(!held(nil, queue, at: t0 + LiveTurn.patience))
+        turn.firstVoice = t0 + 1
+        turn.pressVoice = t0 + 1
+        #expect(!turn.awaiting)
+        turn.released = nil
+        turn.pressVoice = nil
+        #expect(!turn.awaiting)
+        turn.released = t0 + 3
+        #expect(turn.awaiting)
+    }
+
+    @Test func onlySoundIntoTheVirtualMicHoldsYourVoice() {
+        #expect(SpeakEngine.playsIntoCall(OutputDevice(id: 1, uid: "BlackHole2ch_UID", name: "BlackHole 2ch")))
+        #expect(!SpeakEngine.playsIntoCall(OutputDevice(id: 2, uid: "BuiltInSpeakerDevice", name: "MacBook Pro Speakers")))
+        #expect(!SpeakEngine.playsIntoCall(nil))
     }
 
     @Test func theMicOpensAtOnceAndClosesAfterTheCall() {
@@ -336,12 +428,58 @@ import Testing
         #expect(speak.forwardPauses.isEmpty)
     }
 
-    @MainActor @Test func aSoundTestHoldsTheForwardedVoice() {
-        let speak = SpeakEngine(settings: AppSettings(), voiceMic: VoiceMic())
-        #expect(speak.forwardOpen)
-        speak.probe = SpeakProbe()
+    @MainActor @Test func aRefusedPressNeverLetsYourVoiceThrough() {
+        let settings = AppSettings()
+        let was = (settings.speakEnabled, settings.listenSource)
+        defer {
+            settings.speakEnabled = was.0
+            settings.listenSource = was.1
+        }
+        settings.speakEnabled = true
+        settings.listenSource = "system"
+        let speak = SpeakEngine(settings: settings, voiceMic: VoiceMic())
+        var notices: [String] = []
+        speak.onNotice = { notices.append($0) }
+        speak.talkKey(down: true)
+        speak.pressBegan()
+        #expect(speak.phase == .idle)
         #expect(!speak.forwardOpen)
+        speak.talkKey(down: false)
+        speak.pressEnded()
+        #expect(speak.forwardOpen)
+        settings.listenSource = "room"
+        speak.talkKey(down: true)
+        speak.pressBegan()
+        #expect(speak.phase == .idle)
+        #expect(!speak.forwardOpen)
+        speak.talkKey(down: false)
+        #expect(speak.forwardOpen)
+        #expect(notices.count == 2)
+    }
+
+    @MainActor @Test func theSoundTestHoldsYourVoiceOnlyFromItsPress() {
+        let speak = SpeakEngine(settings: AppSettings(), voiceMic: VoiceMic())
+        let probe = SpeakProbe()
+        var presses = 0
+        probe.onPress = {
+            presses += 1
+            speak.pauseForward(.soundTest)
+        }
+        speak.probe = probe
+        #expect(speak.forwardOpen)
+        speak.pressBegan()
+        #expect(speak.phase == .idle)
+        #expect(presses == 0)
+        #expect(speak.forwardOpen)
+        probe.pressed()
+        #expect(presses == 1)
+        #expect(probe.pressedAt != nil)
+        #expect(!speak.forwardOpen)
+        probe.pressed()
+        #expect(presses == 1)
         speak.probe = nil
+        #expect(!speak.forwardOpen)
+        speak.resumeForward(.soundTest)
         #expect(speak.forwardOpen)
         #expect(!speak.forwarding)
     }

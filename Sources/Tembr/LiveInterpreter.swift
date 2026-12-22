@@ -344,6 +344,9 @@ struct LiveTurn {
     var released: Date?
     var firstVoice: Date?
     var lastVoice: Date?
+    var pressVoice: Date?
+
+    var awaiting: Bool { released != nil && pressVoice == nil }
 
     func done(at now: Date) -> Bool {
         guard let released else { return false }

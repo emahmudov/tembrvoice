@@ -18,9 +18,17 @@ final class SpeakProbe {
     var firstAudioAt: Date?
     var voice = ""
     var device: OutputDevice?
+    var onPress: (() -> Void)?
+    private(set) var pressedAt: Date?
 
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private(set) var done = false
+
+    func pressed() {
+        guard pressedAt == nil else { return }
+        pressedAt = Date()
+        onPress?()
+    }
 
     func finish() {
         guard !done else { return }
@@ -221,6 +229,7 @@ final class SpeakTester: ObservableObject {
     private var running: Task<Void, Never>?
 
     var busy: Bool { ![.idle, .done].contains(phase) }
+    static let pressSkip = 0.2
 
     init(speak: SpeakEngine, ling: LingClient, settings: AppSettings) {
         self.speak = speak
@@ -270,6 +279,7 @@ final class SpeakTester: ObservableObject {
         probe?.finish()
         _ = recorder?.stop()
         recorder = nil
+        speak.resumeForward(.soundTest)
         running?.cancel()
         phase = .idle
         stopPlaying()
@@ -302,6 +312,10 @@ final class SpeakTester: ObservableObject {
         }
         self.recorder = recorder
         let probe = SpeakProbe()
+        probe.onPress = { [weak self, weak recorder] in
+            self?.speak.pauseForward(.soundTest)
+            recorder?.restart(skipping: Self.pressSkip)
+        }
         self.probe = probe
         speak.probe = probe
 
@@ -324,6 +338,7 @@ final class SpeakTester: ObservableObject {
         try? await Task.sleep(nanoseconds: 600_000_000)
         let heard = recorder.stop()
         self.recorder = nil
+        speak.resumeForward(.soundTest)
         phase = .scoring
         await score(probe, heard: heard, rate: recorder.sampleRate, startedAt: recorder.startedAt, into: &r)
         finish(with: r)
@@ -442,6 +457,7 @@ final class SpeakTester: ObservableObject {
         var r = r
         if let broken { r.broken = broken; r.problem = problem }
         speak.probe = nil
+        speak.resumeForward(.soundTest)
         result = r
         phase = .done
         probe = nil

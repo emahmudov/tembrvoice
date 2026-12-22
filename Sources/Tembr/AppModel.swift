@@ -364,6 +364,7 @@ final class AppModel: ObservableObject {
         }
 
         let began: () -> Void = { [weak self] in
+            Self.now { self?.speak.talkKey(down: true) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard self?.dictation.holding != true else { return }
@@ -372,6 +373,7 @@ final class AppModel: ObservableObject {
             }
         }
         let ended: () -> Void = { [weak self] in
+            Self.now { self?.speak.talkKey(down: false) }
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.speak.pressEnded() } }
         }
         talkCombo.onDown = began
@@ -379,6 +381,7 @@ final class AppModel: ObservableObject {
         talkSolo.onDown = began
         talkSolo.onUp = ended
         talkSolo.onCancel = { [weak self] in
+            Self.now { self?.speak.talkKey(down: false) }
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.speak.pressCancelled() } }
         }
         overlay.onCollapsed = { [weak self] in
@@ -1005,9 +1008,17 @@ final class AppModel: ObservableObject {
 
     enum ShortcutRole { case talk, toggle, dictation }
 
+    nonisolated static func now(_ body: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread { MainActor.assumeIsolated(body) } else { DispatchQueue.main.async { MainActor.assumeIsolated(body) } }
+    }
+
     func applyTalkKey() {
         talkCombo.unregister()
         talkSolo.stop()
+        if speak.keyHeld {
+            speak.talkKey(down: false)
+            speak.pressCancelled()
+        }
         var needsPermission = false
         if settings.speakEnabled && !shortcutsSuspended {
             if settings.talkKey.isSolo {

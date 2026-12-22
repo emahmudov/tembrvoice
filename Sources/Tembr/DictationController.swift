@@ -599,11 +599,9 @@ final class Dictation: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + openAfter) { [weak self] in
             MainActor.assumeIsolated { self?.openSession(id) }
         }
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.sessionID == id, self.press.holding else { return }
-                self.pressTarget = self.inserter.target()
-            }
+        inserter.prepare { [weak self] target in
+            guard let self, self.sessionID == id else { return }
+            self.pressTarget = target
         }
         debugLog("dictation: listening (\(setup.mode.rawValue), languages \(setup.languages.isEmpty ? "auto" : setup.languages.joined(separator: ",")), \(setup.terms.count) words\(secureAtStart ? ", secure typing on" : ""))")
     }

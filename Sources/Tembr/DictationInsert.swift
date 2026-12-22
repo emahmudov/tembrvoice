@@ -14,11 +14,15 @@ struct FocusTarget: Equatable {
     var pid: pid_t?
     var element: FocusElement?
     var text = false
+    var window: String?
+    var electron = false
 
     func differs(from now: FocusTarget) -> Bool {
         if let pid, let other = now.pid, pid != other { return true }
-        guard let element, let other = now.element, element != other else { return false }
-        return text && now.text
+        if electron, let window, let other = now.window, InsertPlanner.windowName(window) != InsertPlanner.windowName(other) { return true }
+        guard text, let element else { return false }
+        guard let other = now.element else { return electron }
+        return element != other
     }
 }
 
@@ -37,6 +41,9 @@ struct FocusSnapshot: Equatable {
     var pid: pid_t?
     var element: FocusElement?
     var electron = false
+    var window: String?
+    var page: String?
+    var editor = false
 
     enum OwnField: Equatable { case none, text, secure }
 
@@ -44,11 +51,21 @@ struct FocusSnapshot: Equatable {
         subrole == InsertPlanner.secureRole || role == InsertPlanner.secureRole || ownField == .secure
     }
 
-    var target: FocusTarget { FocusTarget(pid: pid, element: element, text: InsertPlanner.isText(role: role, subrole: subrole)) }
+    var target: FocusTarget {
+        FocusTarget(pid: pid, element: element, text: InsertPlanner.isText(role: role, subrole: subrole), window: window, electron: electron)
+    }
 
-    var remote: Bool { InsertPlanner.isRemote(app ?? "") }
+    var remote: Bool { InsertPlanner.isRemote(app ?? "") || InsertPlanner.remotePages.contains(page ?? "") }
+
+    var hiddenInput: Bool { editor || InsertPlanner.hiddenInputPages.contains(page ?? "") }
 
     var slowPaste: Bool { inWeb || electron || InsertPlanner.browsers.contains(app ?? "") }
+}
+
+struct FocusReading: Equatable {
+    var length: Int?
+    var selection: NSRange?
+    var stalled = false
 }
 
 enum InsertPlan: Equatable {
@@ -81,9 +98,20 @@ enum InsertPlanner {
         "org.virtualbox.app.VirtualBoxVM", "com.citrix.receiver.icaviewer.mac", "com.p5sys.jump.mac.viewer",
         "com.edovia.screens.mac", "com.edovia.screens5.mac", "com.philandro.anydesk", "com.teamviewer.TeamViewer",
         "com.realvnc.vncviewer", "com.amazon.workspaces", "com.lemonmojo.RoyalTSX.App",
+        "tv.parsec.www", "com.carriez.rustdesk", "com.splashtop.stb.macosx", "com.splashtop.stp.macosx",
+        "com.apple.RemoteDesktop", "com.google.Chrome.app.cmkncekebbebpfilplodngbpllndjkfo",
     ]
+    static let remotePrefixes = ["com.parallels.", "com.nomachine."]
+    static let remotePages: Set<String> = ["remotedesktop.google.com"]
+    static let hiddenInputPages: Set<String> = ["docs.google.com", "vscode.dev", "insiders.vscode.dev", "github.dev"]
 
-    static func isRemote(_ app: String) -> Bool { remoteApps.contains(app) || app.hasPrefix("com.parallels.") }
+    static func isRemote(_ app: String) -> Bool { remoteApps.contains(app) || remotePrefixes.contains(where: app.hasPrefix) }
+
+    static func windowName(_ title: String) -> String {
+        var name = title.trimmingCharacters(in: .whitespaces)
+        while let marker = name.range(of: #"^([*!•●◦]|\(\d+\+?\)|\[\d+\+?\])\s*"#, options: .regularExpression) { name.removeSubrange(marker) }
+        return name
+    }
 
     static func isText(role: String?, subrole: String?) -> Bool {
         guard let role else { return false }
@@ -148,7 +176,7 @@ enum PasteClock {
     static let soonestSlow = 1.5
     static let limit = 3.0
     static let limitSlow = 5.0
-    static let recheck = 0.1
+    static let recheck = 0.25
 
     static func limit(slow: Bool) -> Double { slow ? limitSlow : limit }
 
@@ -170,8 +198,9 @@ protocol FocusSource: AnyObject {
     var trusted: Bool { get }
     func snapshot() -> FocusSnapshot?
     func target() -> FocusTarget?
+    func prepare(_ done: @escaping @MainActor (FocusTarget?) -> Void)
     func setSelectedText(_ text: String) -> Bool
-    func measure() -> (length: Int?, selection: NSRange?)
+    func measure() -> FocusReading
 }
 
 @MainActor
@@ -216,7 +245,7 @@ final class TextInserter {
             self.saved = saved
             self.slow = slow
             self.at = at
-            self.before = before?.length == nil ? nil : before
+            self.before = before?.length == nil || before?.hiddenInput == true ? nil : before
         }
     }
 
@@ -227,6 +256,7 @@ final class TextInserter {
     }
     var clock: () -> Date = { Date() }
     private var current: Paste?
+    private var epoch = 0
 
     init(focus: FocusSource, board: PasteTarget) {
         self.focus = focus
@@ -235,12 +265,14 @@ final class TextInserter {
 
     func target() -> FocusTarget? { focus.target() }
 
+    func prepare(_ done: @escaping @MainActor (FocusTarget?) -> Void) { focus.prepare(done) }
+
     func insert(_ raw: String, expecting expected: FocusTarget? = nil, done: @escaping @MainActor (Outcome) -> Void) {
         let snapshot = focus.trusted ? focus.snapshot() : nil
         let plan = InsertPlanner.plan(snapshot, trusted: focus.trusted, expected: expected)
         let text = DictationSpacing.adjust(raw, after: snapshot?.before)
         let slow = snapshot?.slowPaste ?? false
-        debugLog("dictation: insert plan \(plan) role=\(snapshot?.role ?? "-")\(slow ? " slow" : "") \(text.count) chars")
+        debugLog("dictation: insert plan \(plan) role=\(snapshot?.role ?? "-")\(slow ? " slow" : "")\(snapshot?.hiddenInput == true ? " hidden input" : "") \(text.count) chars")
         switch plan {
         case .refuse:
             done(.refused)
@@ -250,7 +282,9 @@ final class TextInserter {
             paste(text, slow: slow, before: snapshot, done: done)
         case .accessibility:
             guard let snapshot, focus.setSelectedText(text) else { paste(text, slow: slow, before: snapshot, done: done); return }
+            let started = epoch
             later(Self.checkAfter) { [self] in
+                guard epoch == started else { return }
                 let now = focus.measure()
                 if InsertPlanner.inserted(before: snapshot, length: now.length, selection: now.selection) {
                     done(.typed)
@@ -269,6 +303,7 @@ final class TextInserter {
     }
 
     func forget() {
+        epoch += 1
         if let run = current, board.changeCount == run.mine {
             if let saved = run.saved { board.restore(saved) } else { _ = board.put(run.text) }
         }
@@ -319,7 +354,11 @@ final class TextInserter {
         guard current === run else { return }
         if let before = run.before, clock().timeIntervalSince(run.at) < PasteClock.limit(slow: run.slow) {
             let now = focus.measure()
-            if !InsertPlanner.inserted(before: before, length: now.length, selection: now.selection) {
+            if now.stalled {
+                debugLog("dictation: the app is slow to answer, the clipboard comes back without waiting for the field")
+            } else if before.length == 0 && now.length == 0 {
+                debugLog("dictation: the field stays empty after pasting, the clipboard comes back now")
+            } else if !InsertPlanner.inserted(before: before, length: now.length, selection: now.selection) {
                 later(PasteClock.recheck) { [weak self] in self?.restoreWhenInserted(saved, after: run) }
                 return
             }
@@ -333,8 +372,19 @@ final class TextInserter {
 
 @MainActor
 final class SystemFocus: FocusSource {
+    struct Kind {
+        var electron = false
+        var editor = false
+    }
+
+    private final class Found: @unchecked Sendable {
+        var target: FocusTarget?
+        var woke = false
+    }
+
     private var element: AXUIElement?
-    private static var electron: [String: Bool] = [:]
+    private static var kinds: [String: Kind] = [:]
+    nonisolated static let queue = DispatchQueue(label: Brand.label("focus"), qos: .userInitiated)
 
     var trusted: Bool { AXIsProcessTrusted() }
 
@@ -348,13 +398,52 @@ final class SystemFocus: FocusSource {
         }
     }
 
+    static func kind(of app: NSRunningApplication) -> Kind {
+        guard let url = app.bundleURL else { return Kind() }
+        if let known = kinds[url.path] { return known }
+        let files = FileManager.default
+        let found = Kind(electron: files.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path),
+                         editor: files.fileExists(atPath: url.appendingPathComponent("Contents/Resources/app/out/vs/workbench").path))
+        kinds[url.path] = found
+        return found
+    }
+
+    nonisolated static func read(pid: pid_t, kind: Kind) -> FocusTarget {
+        let read = AXRead()
+        var t = FocusTarget(pid: pid, electron: kind.electron)
+        if let el = read.focused() {
+            t.element = FocusElement(raw: el)
+            t.text = InsertPlanner.isText(role: read.string(el, kAXRoleAttribute), subrole: read.string(el, kAXSubroleAttribute))
+        }
+        if kind.electron { t.window = read.windowTitle(pid) }
+        return t
+    }
+
     func target() -> FocusTarget? {
         guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
-        var t = FocusTarget(pid: front.processIdentifier)
-        guard trusted, front.processIdentifier != ProcessInfo.processInfo.processIdentifier, let el = Self.focused() else { return t }
-        t.element = FocusElement(raw: el)
-        t.text = InsertPlanner.isText(role: Self.string(el, kAXRoleAttribute), subrole: Self.string(el, kAXSubroleAttribute))
-        return t
+        let kind = Self.kind(of: front)
+        guard trusted, front.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+            return FocusTarget(pid: front.processIdentifier, electron: kind.electron)
+        }
+        return Self.read(pid: front.processIdentifier, kind: kind)
+    }
+
+    func prepare(_ done: @escaping @MainActor (FocusTarget?) -> Void) {
+        guard let front = NSWorkspace.shared.frontmostApplication else { return done(nil) }
+        let pid = front.processIdentifier, kind = Self.kind(of: front), name = front.bundleIdentifier ?? "?"
+        guard trusted, pid != ProcessInfo.processInfo.processIdentifier else { return done(FocusTarget(pid: pid, electron: kind.electron)) }
+        let found = Found()
+        Self.queue.async {
+            let t = Self.read(pid: pid, kind: kind)
+            found.woke = kind.electron && !kind.editor && !t.text && ElectronAccess.turnOn(pid)
+            found.target = t
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if found.woke { debugLog("dictation: turned on accessibility in \(name) so Tembr can see where the text goes") }
+                    done(found.target)
+                }
+            }
+        }
     }
 
     func snapshot() -> FocusSnapshot? {
@@ -368,23 +457,30 @@ final class SystemFocus: FocusSource {
             s.ownField = Self.ownField()
             return s
         }
-        s.electron = Self.isElectron(front)
-        guard let el = Self.focused() else { return s }
+        let kind = Self.kind(of: front)
+        s.electron = kind.electron
+        s.editor = kind.editor
+        let read = AXRead()
+        guard let el = read.focused() else {
+            if kind.electron { s.window = read.windowTitle(front.processIdentifier) }
+            return s
+        }
         element = el
         s.element = FocusElement(raw: el)
-        s.role = Self.string(el, kAXRoleAttribute)
-        s.subrole = Self.string(el, kAXSubroleAttribute)
-        s.inWeb = Self.insideWebPage(el)
-        var settable: DarwinBoolean = false
-        if AXUIElementIsAttributeSettable(el, kAXSelectedTextAttribute as CFString, &settable) == .success {
-            s.canSetSelectedText = settable.boolValue
-        }
-        let now = Self.measure(el)
+        s.role = read.string(el, kAXRoleAttribute)
+        s.subrole = read.string(el, kAXSubroleAttribute)
+        let page = read.webPage(el)
+        s.inWeb = page.inWeb
+        s.page = page.host
+        s.canSetSelectedText = read.settable(el, kAXSelectedTextAttribute)
+        let now = read.measure(el)
         s.length = now.length
         s.selection = now.selection
         if let sel = now.selection, sel.location > 0 {
-            s.before = Self.text(el, in: NSRange(location: sel.location - 1, length: 1))
+            s.before = read.text(el, in: NSRange(location: sel.location - 1, length: 1))
         }
+        if kind.electron { s.window = read.windowTitle(front.processIdentifier) }
+        if read.stalled { debugLog("dictation: the app was slow to answer, Tembr read less about the field") }
         return s
     }
 
@@ -393,77 +489,111 @@ final class SystemFocus: FocusSource {
         return AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success
     }
 
-    func measure() -> (length: Int?, selection: NSRange?) {
-        guard let element else { return (nil, nil) }
-        return Self.measure(element)
-    }
-
-    private static func focused() -> AXUIElement? {
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.25)
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let raw = focused, CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
-        let el = raw as! AXUIElement
-        AXUIElementSetMessagingTimeout(el, 0.25)
-        return el
-    }
-
-    private static func isElectron(_ app: NSRunningApplication) -> Bool {
-        guard let url = app.bundleURL else { return false }
-        if let known = electron[url.path] { return known }
-        let found = FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path)
-        electron[url.path] = found
-        return found
-    }
-
-    private static func measure(_ el: AXUIElement) -> (length: Int?, selection: NSRange?) {
-        var count: CFTypeRef?
-        var length: Int?
-        if AXUIElementCopyAttributeValue(el, kAXNumberOfCharactersAttribute as CFString, &count) == .success {
-            length = (count as? NSNumber)?.intValue
-        }
-        if length == nil, let value = string(el, kAXValueAttribute) { length = (value as NSString).length }
-        var range: CFTypeRef?
-        var selection: NSRange?
-        if AXUIElementCopyAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, &range) == .success,
-           let raw = range, CFGetTypeID(raw) == AXValueGetTypeID() {
-            var r = CFRange()
-            if AXValueGetValue(raw as! AXValue, .cfRange, &r) { selection = NSRange(location: r.location, length: r.length) }
-        }
-        return (length, selection)
-    }
-
-    private static func insideWebPage(_ el: AXUIElement) -> Bool {
-        var node = el
-        for _ in 0..<16 {
-            if string(node, kAXRoleAttribute) == "AXWebArea" { return true }
-            var parent: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(node, kAXParentAttribute as CFString, &parent) == .success,
-                  let raw = parent, CFGetTypeID(raw) == AXUIElementGetTypeID() else { return false }
-            node = raw as! AXUIElement
-        }
-        return false
-    }
-
-    private static func string(_ el: AXUIElement, _ attribute: String) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, attribute as CFString, &value) == .success else { return nil }
-        return value as? String
-    }
-
-    private static func text(_ el: AXUIElement, in range: NSRange) -> String? {
-        var r = CFRange(location: range.location, length: range.length)
-        guard let param = AXValueCreate(.cfRange, &r) else { return nil }
-        var value: CFTypeRef?
-        guard AXUIElementCopyParameterizedAttributeValue(el, kAXStringForRangeParameterizedAttribute as CFString, param, &value) == .success
-        else { return nil }
-        return value as? String
+    func measure() -> FocusReading {
+        guard let element else { return FocusReading() }
+        return AXRead().measure(element)
     }
 
     private static func ownField() -> FocusSnapshot.OwnField {
         guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable else { return .none }
         return editor.delegate is NSSecureTextField ? .secure : .text
+    }
+}
+
+// MARK: - Reading another app, stopping at its first timeout
+
+final class AXRead {
+    static let timeout: Float = 0.25
+    static let budget = 0.5
+    private let started = Date()
+    private(set) var stalled = false
+
+    private var open: Bool {
+        if !stalled, Date().timeIntervalSince(started) > Self.budget { stalled = true }
+        return !stalled
+    }
+
+    private func note(_ result: AXError) -> Bool {
+        if result == .cannotComplete { stalled = true }
+        return result == .success
+    }
+
+    func value(_ el: AXUIElement, _ attribute: String) -> CFTypeRef? {
+        guard open else { return nil }
+        var value: CFTypeRef?
+        return note(AXUIElementCopyAttributeValue(el, attribute as CFString, &value)) ? value : nil
+    }
+
+    func element(_ el: AXUIElement, _ attribute: String) -> AXUIElement? {
+        guard let raw = value(el, attribute), CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+        let found = raw as! AXUIElement
+        AXUIElementSetMessagingTimeout(found, Self.timeout)
+        return found
+    }
+
+    func string(_ el: AXUIElement, _ attribute: String) -> String? { value(el, attribute) as? String }
+
+    func focused() -> AXUIElement? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, Self.timeout)
+        return element(system, kAXFocusedUIElementAttribute)
+    }
+
+    func windowTitle(_ pid: pid_t) -> String? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, Self.timeout)
+        return element(app, kAXFocusedWindowAttribute).flatMap { string($0, kAXTitleAttribute) }
+    }
+
+    func settable(_ el: AXUIElement, _ attribute: String) -> Bool {
+        guard open else { return false }
+        var settable: DarwinBoolean = false
+        return note(AXUIElementIsAttributeSettable(el, attribute as CFString, &settable)) && settable.boolValue
+    }
+
+    func measure(_ el: AXUIElement) -> FocusReading {
+        var out = FocusReading()
+        out.length = (value(el, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue
+        if let raw = value(el, kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() {
+            var r = CFRange()
+            if AXValueGetValue(raw as! AXValue, .cfRange, &r) { out.selection = NSRange(location: r.location, length: r.length) }
+        }
+        out.stalled = stalled
+        return out
+    }
+
+    func webPage(_ el: AXUIElement) -> (inWeb: Bool, host: String?) {
+        var node = el
+        for _ in 0..<16 {
+            if string(node, kAXRoleAttribute) == "AXWebArea" { return (true, (value(node, kAXURLAttribute) as? URL)?.host) }
+            guard let parent = element(node, kAXParentAttribute) else { return (false, nil) }
+            node = parent
+        }
+        return (false, nil)
+    }
+
+    func text(_ el: AXUIElement, in range: NSRange) -> String? {
+        guard open else { return nil }
+        var r = CFRange(location: range.location, length: range.length)
+        guard let param = AXValueCreate(.cfRange, &r) else { return nil }
+        var value: CFTypeRef?
+        return note(AXUIElementCopyParameterizedAttributeValue(el, kAXStringForRangeParameterizedAttribute as CFString, param, &value))
+            ? value as? String : nil
+    }
+}
+
+// MARK: - Electron apps show their text fields only when asked
+
+enum ElectronAccess {
+    static let attribute = "AXManualAccessibility"
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var asked: Set<pid_t> = []
+
+    static func turnOn(_ pid: pid_t) -> Bool {
+        guard lock.withLock({ asked.insert(pid).inserted }) else { return false }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, AXRead.timeout)
+        return AXUIElementSetAttributeValue(app, attribute as CFString, kCFBooleanTrue) == .success
     }
 }
 

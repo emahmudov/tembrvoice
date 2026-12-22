@@ -545,6 +545,7 @@ final class DictationRig {
         rig.focus.targets = [webView, webView]
         await rig.hold()
         #expect(rig.focus.targetReads == 1)
+        #expect(rig.focus.prepared == 1)
         await rig.release()
         #expect(rig.focus.targetReads == 2)
         await rig.answer("Hello there.")

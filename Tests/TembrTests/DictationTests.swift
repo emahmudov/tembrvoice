@@ -276,8 +276,11 @@ final class FocusFake: FocusSource {
     var released: FocusTarget?
     var targets: [FocusTarget] = []
     var targetReads = 0
+    var prepared = 0
     var accepts = true
     var applies = true
+    var stalls = false
+    var measures = 0
     var typed: [String] = []
     private var length: Int?
     private var selection: NSRange?
@@ -296,10 +299,20 @@ final class FocusFake: FocusSource {
         return targets.isEmpty ? released : targets.removeFirst()
     }
 
+    func prepare(_ done: @escaping @MainActor (FocusTarget?) -> Void) {
+        prepared += 1
+        done(target())
+    }
+
     func pasted(_ text: String) {
         guard let l = length, let s = selection else { return }
         length = l - s.length + (text as NSString).length
         selection = NSRange(location: s.location + (text as NSString).length, length: 0)
+    }
+
+    func emptied() {
+        length = 0
+        selection = NSRange(location: 0, length: 0)
     }
 
     func setSelectedText(_ text: String) -> Bool {
@@ -312,7 +325,10 @@ final class FocusFake: FocusSource {
         return true
     }
 
-    func measure() -> (length: Int?, selection: NSRange?) { (length, selection) }
+    func measure() -> FocusReading {
+        measures += 1
+        return stalls ? FocusReading(stalled: true) : FocusReading(length: length, selection: selection)
+    }
 }
 
 @MainActor
@@ -635,7 +651,7 @@ final class LaterFake {
         #expect(FocusTarget(pid: 501, element: FocusElement(raw: AXUIElementCreateApplication(501)), text: true) == a.target)
     }
 
-    @Test func withinOneAppOnlyAMoveToAnotherTextFieldCounts() {
+    @Test func withinOneAppAMoveAwayFromATextFieldCounts() {
         var field = field(pid: 501)
         field.element = FocusElement(raw: AXUIElementCreateApplication(601))
         let webView = FocusTarget(pid: 501, element: FocusElement(raw: AXUIElementCreateApplication(602)), text: false)
@@ -647,16 +663,61 @@ final class LaterFake {
         #expect(field.target.differs(from: other.target))
         #expect(InsertPlanner.plan(other, trusted: true, expected: field.target) == .keepReady(.moved))
 
-        var button = FocusSnapshot(app: "com.apple.Notes", role: "AXButton", pid: 501)
-        button.element = FocusElement(raw: AXUIElementCreateApplication(604))
-        #expect(!field.target.differs(from: button.target))
-        #expect(InsertPlanner.plan(button, trusted: true, expected: field.target) == .keepReady(.notText))
+        var canvas = FocusSnapshot(app: "com.apple.Notes", role: "AXGroup", pid: 501)
+        canvas.element = FocusElement(raw: AXUIElementCreateApplication(604))
+        #expect(field.target.differs(from: canvas.target))
+        #expect(InsertPlanner.plan(canvas, trusted: true, expected: field.target) == .keepReady(.moved))
+        #expect(!webView.differs(from: canvas.target))
+
+        var nothing = field
+        nothing.element = nil
+        #expect(!field.target.differs(from: nothing.target))
 
         var elsewhere = other
         elsewhere.pid = 777
         #expect(InsertPlanner.plan(elsewhere, trusted: true, expected: webView) == .keepReady(.moved))
         #expect(InsertPlanner.isText(role: "AXGroup", subrole: "AXSearchField"))
         #expect(!InsertPlanner.isText(role: nil, subrole: nil))
+    }
+
+    @Test func inElectronAppsAnotherConversationOrAnUnknownFieldMeansACopy() {
+        var slack = field(app: "com.tinyspeck.slackmacgap", pid: 640)
+        slack.electron = true
+        slack.element = FocusElement(raw: AXUIElementCreateApplication(641))
+        slack.window = "general (Channel) - Acme - Slack"
+        var sameBox = slack
+        sameBox.role = "AXTextArea"
+        #expect(!slack.target.differs(from: sameBox.target))
+
+        var otherChannel = slack
+        otherChannel.window = "random (Channel) - Acme - Slack"
+        #expect(slack.target.differs(from: otherChannel.target))
+        #expect(InsertPlanner.plan(otherChannel, trusted: true, expected: slack.target) == .keepReady(.moved))
+
+        var lost = slack
+        lost.element = nil
+        #expect(slack.target.differs(from: lost.target))
+
+        var noTree = FocusSnapshot(app: "com.tinyspeck.slackmacgap", role: "AXWindow", pid: 640, electron: true, window: "general (Channel) - Acme - Slack")
+        noTree.element = FocusElement(raw: AXUIElementCreateApplication(642))
+        var noTreeLater = noTree
+        noTreeLater.element = nil
+        #expect(!noTree.target.differs(from: noTreeLater.target))
+        noTreeLater.window = "random (Channel) - Acme - Slack"
+        #expect(noTree.target.differs(from: noTreeLater.target))
+
+        var unread = slack
+        unread.window = "* general (Channel) - Acme - Slack"
+        #expect(!slack.target.differs(from: unread.target))
+        #expect(InsertPlanner.windowName("● main.swift — tembr") == "main.swift — tembr")
+        #expect(InsertPlanner.windowName("(3) * Inbox") == "Inbox")
+        #expect(InsertPlanner.windowName("[12+] Notes") == "Notes")
+
+        var notes = field(pid: 650)
+        notes.window = "Groceries"
+        var renamed = notes
+        renamed.window = "Groceries — Edited"
+        #expect(!notes.target.differs(from: renamed.target))
     }
 
     @Test func remoteDesktopsAndVirtualMachinesGetAPlainCopy() {
@@ -668,6 +729,15 @@ final class LaterFake {
         #expect(InsertPlanner.isRemote("com.parallels.desktop.console"))
         #expect(InsertPlanner.isRemote("com.vmware.fusion"))
         #expect(!InsertPlanner.isRemote("com.apple.Notes"))
+        for app in ["tv.parsec.www", "com.carriez.rustdesk", "com.splashtop.stb.macosx", "com.splashtop.stp.macosx", "com.apple.RemoteDesktop",
+                    "com.nomachine.nxdock", "com.google.Chrome.app.cmkncekebbebpfilplodngbpllndjkfo"] {
+            #expect(InsertPlanner.isRemote(app), "\(app)")
+        }
+        var tab = webField()
+        tab.page = "remotedesktop.google.com"
+        #expect(InsertPlanner.plan(tab, trusted: true) == .keepReady(.remote))
+        tab.page = "docs.google.com"
+        #expect(InsertPlanner.plan(tab, trusted: true) == .paste)
     }
 
     @Test func anEarlyReaderDoesNotBringTheClipboardBackBeforeTheAppTypedIt() {
@@ -700,6 +770,104 @@ final class LaterFake {
         later.advance(0.2)
         #expect(board.text == "the user's own copy")
         #expect(later.waiting == 0)
+    }
+
+    @Test func aFieldThatEmptiesItselfGetsTheClipboardBackAtTheOldTime() {
+        var docs = webField()
+        docs.length = 0
+        docs.selection = NSRange(location: 0, length: 0)
+        docs.before = nil
+        let board = BoardFake()
+        let inserter = TextInserter(focus: FocusFake(docs), board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        inserter.insert("Here is the link:") { _ in }
+        later.advance(0.05)
+        board.appReads()
+        later.advance(PasteClock.soonestSlow - 0.1)
+        #expect(board.text == "Here is the link:")
+        later.advance(0.1)
+        #expect(board.text == "the user's own copy")
+        later.advance(PasteClock.limitSlow)
+        #expect(later.waiting == 0)
+    }
+
+    @Test func anAppThatStopsAnsweringIsNotAskedAgainAndAgain() {
+        let board = BoardFake()
+        let focus = FocusFake(pasteOnly())
+        let inserter = TextInserter(focus: focus, board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        inserter.insert("Bonjour.") { _ in }
+        board.appReads()
+        focus.stalls = true
+        later.advance(PasteClock.soonest + 0.01)
+        #expect(focus.measures == 1)
+        #expect(board.text == "the user's own copy")
+        later.advance(PasteClock.limit)
+        #expect(focus.measures == 1)
+    }
+
+    @Test func theFieldIsCheckedEveryQuarterSecondAtMost() {
+        let board = BoardFake()
+        let focus = FocusFake(pasteOnly())
+        let inserter = TextInserter(focus: focus, board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        inserter.insert("Bonjour.") { _ in }
+        board.appReads()
+        later.advance(PasteClock.limit + PasteClock.recheck)
+        #expect(PasteClock.recheck >= 0.25)
+        #expect(focus.measures <= Int((PasteClock.limit - PasteClock.soonest) / PasteClock.recheck) + 2)
+        #expect(board.text == "the user's own copy")
+    }
+
+    @Test func anEditorThatTypesThroughAHiddenInputIsNotWaitedFor() {
+        var code = FocusSnapshot(app: "com.microsoft.VSCode", role: "AXTextArea", canSetSelectedText: true, length: 40,
+                                 selection: NSRange(location: 3, length: 0), before: "a", inWeb: true, pid: 660, electron: true, editor: true)
+        code.window = "main.swift — tembr"
+        let board = BoardFake()
+        let focus = FocusFake(code)
+        let inserter = TextInserter(focus: focus, board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        inserter.insert("let answer = 42") { _ in }
+        later.advance(0.05)
+        board.appReads()
+        later.advance(PasteClock.soonestSlow)
+        #expect(focus.measures == 0)
+        #expect(board.text == "the user's own copy")
+
+        var docs = webField()
+        docs.page = "docs.google.com"
+        #expect(docs.hiddenInput && !webField().hiddenInput)
+        let docsBoard = BoardFake()
+        let docsFocus = FocusFake(docs)
+        let docsInserter = TextInserter(focus: docsFocus, board: docsBoard)
+        let docsLater = LaterFake()
+        docsLater.attach(docsInserter)
+        docsInserter.insert("Here is the link:") { _ in }
+        docsLater.advance(0.05)
+        docsBoard.appReads()
+        docsLater.advance(PasteClock.soonestSlow)
+        #expect(docsFocus.measures == 0)
+        #expect(docsBoard.text == "the user's own copy")
+    }
+
+    @Test func turningOffDuringTheTypingCheckStopsThePasteFallback() {
+        let focus = FocusFake(field())
+        focus.applies = false
+        let board = BoardFake()
+        let inserter = TextInserter(focus: focus, board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        var outcome: TextInserter.Outcome?
+        inserter.insert("Merci.") { outcome = $0 }
+        inserter.forget()
+        later.advance(1)
+        #expect(outcome == nil)
+        #expect(board.pastes == 0)
+        #expect(board.text == "the user's own copy")
     }
 
     @Test func forgettingAPendingPasteGivesTheClipboardBack() {

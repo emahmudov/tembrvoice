@@ -2273,8 +2273,12 @@ final class AppModel: ObservableObject {
         case "speakMute": speak.debugMute = arg != "off"
         case "handsFree": settings.speakHandsFree = arg != "off"
         case "handsFreeDump": speak.setHandsFreeDump(arg.isEmpty ? nil : arg)
-        case "talkDown": speak.pressBegan()
-        case "talkUp": speak.pressEnded()
+        case "talkDown":
+            speak.talkKey(down: true)
+            speak.pressBegan()
+        case "talkUp":
+            speak.talkKey(down: false)
+            speak.pressEnded()
         case "stall": Thread.sleep(forTimeInterval: Double(arg) ?? 3)
         case "speakVP": speak.echoCancel = arg != "off"
         case "forward":

@@ -972,7 +972,7 @@ final class AppModel: ObservableObject {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.speak.phase != .listening else { return }
+                guard let self, self.speak.phase != .listening, !self.dictation.holdsCall else { return }
                 self.listen.setRoomMuted(false)
                 self.roomListen.setRoomMuted(false)
             }

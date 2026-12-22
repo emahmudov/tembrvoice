@@ -1,5 +1,5 @@
+import AppKit
 import Carbon.HIToolbox
-import Foundation
 
 // MARK: - Dictation settings
 
@@ -10,7 +10,7 @@ final class DictationSettings: ObservableObject {
     @Published var enabled: Bool { didSet { defaults.set(enabled, forKey: "dictationEnabled") } }
     @Published var key: Shortcut { didSet { defaults.set(key.stored, forKey: "dictationKey") } }
     @Published var exactWords: Bool { didSet { defaults.set(exactWords, forKey: "dictationExactWords") } }
-    @Published var language: String { didSet { defaults.set(language, forKey: "dictationLanguage") } }
+    @Published var language: String { didSet { if !adopting { defaults.set(language, forKey: "dictationLanguage") } } }
     @Published var writeIn: String { didSet { defaults.set(writeIn, forKey: "dictationWriteIn") } }
     @Published var sounds: Bool { didSet { defaults.set(sounds, forKey: "dictationSounds") } }
 
@@ -22,6 +22,16 @@ final class DictationSettings: ObservableObject {
         language = defaults.string(forKey: "dictationLanguage") ?? ""
         writeIn = defaults.string(forKey: "dictationWriteIn") ?? ""
         sounds = defaults.object(forKey: "dictationSounds") as? Bool ?? true
+    }
+
+    private var adopting = false
+
+    func adoptTalkLanguage(_ locale: String) {
+        guard defaults.object(forKey: "dictationLanguage") == nil, language != locale,
+              speakLanguages.contains(where: { $0.locale == locale }) else { return }
+        adopting = true
+        language = locale
+        adopting = false
     }
 
     var mode: DictationMode { exactWords ? .exact : .smart }
@@ -131,12 +141,17 @@ enum FnKey {
     static var hasSystemAction: Bool {
         hasSystemAction(CFPreferencesCopyAppValue("AppleFnUsageType" as CFString, "com.apple.HIToolbox" as CFString) as? Int)
     }
+
+    @MainActor static func openKeyboardSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") { NSWorkspace.shared.open(url) }
+    }
 }
 
 enum DictationMicChoice {
-    static func pick(chosen: OutputDevice?, inputs: [OutputDevice], builtIn: (OutputDevice) -> Bool) -> OutputDevice? {
+    static func pick(chosen: OutputDevice?, inputs: [OutputDevice], builtIn: (OutputDevice) -> Bool,
+                     virtual: (OutputDevice) -> Bool = { _ in false }) -> OutputDevice? {
         if let chosen, !chosen.isVirtualMic { return chosen }
-        let real = inputs.filter { !$0.isVirtualMic }
+        let real = inputs.filter { !$0.isVirtualMic && !virtual($0) }
         return real.first(where: builtIn) ?? real.first
     }
 }

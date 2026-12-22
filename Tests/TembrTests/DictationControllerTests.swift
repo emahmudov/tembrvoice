@@ -1,0 +1,552 @@
+import AppKit
+import AVFoundation
+import Carbon.HIToolbox
+import Foundation
+import Testing
+@testable import Tembr
+
+// MARK: - Fakes for one press of the dictation key
+
+final class EventLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+
+    func add(_ item: String) { lock.withLock { items.append(item) } }
+    var all: [String] { lock.withLock { items } }
+}
+
+final class StreamFake: DictationStream, @unchecked Sendable {
+    private let lock = NSLock()
+    private let onEvent: @Sendable (DictationSession.Event) -> Void
+    private var bytes = 0
+    private var ended = false
+    private var dropped = false
+
+    init(_ onEvent: @escaping @Sendable (DictationSession.Event) -> Void) { self.onEvent = onEvent }
+
+    func append(_ pcm: Data) { lock.withLock { bytes += pcm.count } }
+    func finish() { lock.withLock { ended = true } }
+    func cancel() { lock.withLock { dropped = true } }
+
+    var received: Int { lock.withLock { bytes } }
+    var finished: Bool { lock.withLock { ended } }
+    var cancelled: Bool { lock.withLock { dropped } }
+
+    func send(_ event: DictationSession.Event) { onEvent(event) }
+}
+
+final class MicFake: DictationMicrophone, @unchecked Sendable {
+    private let lock = NSLock()
+    private var feed: (@Sendable (Data, Float) -> Void)?
+    private var on = false
+    var works = true
+    var log: EventLog?
+
+    func start(device: OutputDevice, onAudio: @escaping @Sendable (Data, Float) -> Void) -> Bool {
+        log?.add("mic")
+        guard works else { return false }
+        lock.withLock {
+            feed = onAudio
+            on = true
+        }
+        return true
+    }
+
+    func stop() {
+        lock.withLock {
+            feed = nil
+            on = false
+        }
+    }
+
+    var running: Bool { lock.withLock { on } }
+
+    func speak(_ seconds: Double, level: Float = 0.05) {
+        let feed = lock.withLock { self.feed }
+        feed?(Data(count: Int(seconds * 32_000)), level)
+    }
+}
+
+@MainActor
+final class DictationRig {
+    let settings: DictationSettings
+    let dictation: Dictation
+    let mic = MicFake()
+    let focus: FocusFake
+    let board = BoardFake()
+    let log = EventLog()
+    var streams: [StreamFake] = []
+    var holds: [Bool] = []
+    var now = Date(timeIntervalSince1970: 1_798_000_000)
+    var keyState: Bool?
+    var panelClosed = 0
+
+    nonisolated static func field(pid: pid_t = 501, app: String = "com.apple.Notes") -> FocusSnapshot {
+        FocusSnapshot(app: app, role: "AXTextArea", canSetSelectedText: true, length: 5,
+                      selection: NSRange(location: 5, length: 0), before: "o", pid: pid)
+    }
+
+    init(field: FocusSnapshot? = DictationRig.field()) {
+        let name = "dictation-rig-\(UUID().uuidString)"
+        let store = UserDefaults(suiteName: name)!
+        store.removePersistentDomain(forName: name)
+        settings = DictationSettings(defaults: store, talkKey: .rightOption)
+        settings.enabled = true
+        settings.sounds = false
+        dictation = Dictation(settings: settings, mic: mic)
+        focus = FocusFake(field)
+        mic.log = log
+        dictation.indicator.onScreen = false
+        dictation.defaults = store
+        dictation.googleKey = { "test-key" }
+        dictation.pickMicrophone = { OutputDevice(id: 1, uid: "test-mic", name: "Test Mic") }
+        dictation.secureInput = { false }
+        dictation.warm = { _ in }
+        dictation.tail = 0.01
+        dictation.openAfter = 0.01
+        dictation.pasteLastAfter = 0.01
+        dictation.returnApp = { nil }
+        dictation.inserter = TextInserter(focus: focus, board: board)
+        dictation.inserter.later = { _, work in work() }
+        dictation.clock = { [unowned self] in self.now }
+        dictation.keyIsDown = { [unowned self] _ in self.keyState }
+        dictation.closePanel = { [unowned self] in self.panelClosed += 1 }
+        dictation.makeSession = { [unowned self] _, _, onEvent in
+            let stream = StreamFake(onEvent)
+            self.streams.append(stream)
+            return stream
+        }
+        dictation.holdChanged = { [unowned self] held in
+            self.holds.append(held)
+            self.log.add(held ? "hold" : "free")
+        }
+    }
+
+    func settle() async { try? await Task.sleep(for: .milliseconds(60)) }
+
+    func hold(_ seconds: Double = 2) async {
+        dictation.keyDown()
+        mic.speak(0.3)
+        await settle()
+        now = now.addingTimeInterval(seconds)
+    }
+
+    func release() async {
+        dictation.keyUp()
+        await settle()
+    }
+
+    func answer(_ text: String, language: String = "en", on stream: StreamFake? = nil) async {
+        let s = stream ?? streams.last
+        s?.send(.wire(.ready))
+        s?.send(.wire(.text(text, language: language)))
+        s?.send(.wire(.complete))
+        await settle()
+    }
+
+    var shown: DictationIndicator.Shown? { dictation.indicator.state.shown }
+
+    var notice: String {
+        if case .notice(let text, _) = shown { return text }
+        return ""
+    }
+}
+
+// MARK: - The controller, from the press to the text
+
+@MainActor
+@Suite(.serialized) struct DictationControllerTests {
+    @Test func holdSpeakAndLetGoTypesTheText() async {
+        let rig = DictationRig()
+        await rig.hold()
+        #expect(rig.holds == [true])
+        #expect(rig.streams.count == 1)
+        #expect(rig.streams[0].received == 9_600)
+        await rig.release()
+        #expect(rig.streams[0].finished)
+        #expect(!rig.mic.running)
+        #expect(rig.holds == [true, false])
+        await rig.answer("Hello there.")
+        #expect(rig.focus.typed == [" Hello there."])
+        #expect(rig.dictation.lastText == "Hello there.")
+        #expect(rig.shown == .done(nil))
+        #expect(rig.dictation.phase == .idle)
+    }
+
+    @Test func aShortTapOpensNothingAtGoogle() async {
+        let rig = DictationRig()
+        rig.dictation.keyDown()
+        rig.now = rig.now.addingTimeInterval(0.2)
+        rig.dictation.keyUp()
+        await rig.settle()
+        #expect(rig.streams.isEmpty)
+        #expect(!rig.mic.running)
+        #expect(rig.holds == [true, false])
+        #expect(rig.focus.typed.isEmpty)
+    }
+
+    @Test func escStopsWithoutTypingAndTheCallHearsYouAgain() async {
+        let rig = DictationRig()
+        await rig.hold()
+        rig.dictation.cancelled(byEscape: true)
+        await rig.settle()
+        #expect(rig.streams[0].cancelled)
+        #expect(rig.holds == [true, false])
+        #expect(!rig.mic.running)
+        rig.dictation.keyUp()
+        await rig.answer("Too late.", on: rig.streams[0])
+        #expect(rig.focus.typed.isEmpty)
+        #expect(rig.holds == [true, false])
+    }
+
+    @Test func theCallStopsHearingYouBeforeTheMicrophoneOpens() async {
+        let rig = DictationRig()
+        await rig.hold()
+        #expect(rig.log.all.prefix(2) == ["hold", "mic"])
+        await rig.release()
+        #expect(rig.log.all.last == "free")
+    }
+
+    @Test func aMicrophoneThatFailsStillKeepsTheCallPausedUntilTheKeyIsUp() async {
+        let rig = DictationRig()
+        rig.mic.works = false
+        rig.dictation.keyDown()
+        #expect(rig.holds == [true])
+        #expect(rig.notice.contains("Test Mic"))
+        rig.dictation.keyUp()
+        #expect(rig.holds == [true, false])
+        #expect(rig.streams.isEmpty)
+    }
+
+    @Test func whenGoogleDropsWhileYouHoldTheCallStaysPausedUntilYouLetGo() async {
+        let rig = DictationRig()
+        await rig.hold()
+        rig.streams[0].send(.closed("The network connection was lost."))
+        await rig.settle()
+        #expect(rig.holds == [true])
+        #expect(!rig.mic.running)
+        #expect(rig.dictation.canRetry)
+        #expect(rig.notice.contains("Try again"))
+        rig.dictation.keyUp()
+        #expect(rig.holds == [true, false])
+    }
+
+    @Test func textFromAnEarlierPressIsIgnored() async {
+        let rig = DictationRig()
+        await rig.hold()
+        await rig.release()
+        rig.streams[0].send(.closed("The network connection was lost."))
+        await rig.settle()
+        await rig.hold()
+        await rig.answer("Stale words.", on: rig.streams[0])
+        #expect(rig.focus.typed.isEmpty)
+        await rig.release()
+        await rig.answer("Fresh words.")
+        #expect(rig.focus.typed == [" Fresh words."])
+    }
+
+    @Test func turningDictationOffBeforeTheTextArrivesTypesNothing() async {
+        let rig = DictationRig()
+        await rig.hold()
+        await rig.release()
+        rig.dictation.setEnabled(false)
+        await rig.answer("Should not appear.")
+        #expect(rig.focus.typed.isEmpty)
+        #expect(rig.board.text == "the user's own copy")
+        #expect(rig.dictation.lastText == nil)
+    }
+
+    @Test func movingToAnotherAppMeansTheTextIsOnlyCopied() async {
+        let rig = DictationRig()
+        await rig.hold()
+        await rig.release()
+        rig.focus.focused = DictationRig.field(pid: 777, app: "com.apple.Terminal")
+        await rig.answer("rm -rf the old build")
+        #expect(rig.focus.typed.isEmpty)
+        #expect(rig.board.text == "rm -rf the old build")
+        #expect(rig.notice == Dictation.copiedMessage(.moved))
+        #expect(rig.dictation.lastText == "rm -rf the old build")
+    }
+
+    @Test func aMissedReleaseIsNoticedFromTheKeyboardState() async {
+        let rig = DictationRig()
+        rig.keyState = true
+        await rig.hold()
+        rig.dictation.tick()
+        rig.keyState = false
+        rig.dictation.tick()
+        rig.dictation.tick()
+        #expect(rig.dictation.holding)
+        rig.dictation.tick()
+        #expect(!rig.dictation.holding)
+        await rig.settle()
+        #expect(rig.streams[0].finished)
+        #expect(rig.holds == [true, false])
+    }
+
+    @Test func aKeyStateThatNeverShowsTheKeyIsNotTrusted() async {
+        let rig = DictationRig()
+        rig.keyState = false
+        await rig.hold()
+        for _ in 0..<10 { rig.dictation.tick() }
+        #expect(rig.dictation.holding)
+        rig.dictation.cancelled(byEscape: false)
+    }
+
+    @Test func aHoldOfFiveMinutesIsCopiedNotTyped() async {
+        let rig = DictationRig()
+        await rig.hold(DictationPress.longest)
+        rig.dictation.tick()
+        await rig.settle()
+        #expect(rig.streams[0].finished)
+        await rig.answer("A very long thought.")
+        #expect(rig.focus.typed.isEmpty)
+        #expect(rig.board.text == "A very long thought.")
+        #expect(rig.notice == Dictation.copiedMessage(.heldTooLong))
+    }
+
+    @Test func theUserIsWarnedBeforeTheLimit() async {
+        let rig = DictationRig()
+        await rig.hold(DictationPress.longest - 20)
+        rig.dictation.tick()
+        #expect(rig.notice.contains("30 seconds"))
+        rig.dictation.cancelled(byEscape: false)
+    }
+
+    @Test func noAnswerInTimeCopiesWhatGoogleWroteSoFar() async {
+        let rig = DictationRig()
+        rig.dictation.answerLimit = { _ in 0.3 }
+        await rig.hold()
+        await rig.release()
+        rig.streams[0].send(.wire(.interim("Half of what I")))
+        try? await Task.sleep(for: .milliseconds(450))
+        #expect(rig.board.text == "Half of what I")
+        #expect(rig.dictation.lastText == "Half of what I")
+        #expect(rig.dictation.canRetry)
+        #expect(rig.notice.contains("copied"))
+        #expect(rig.dictation.phase == .idle)
+    }
+
+    @Test func theAnswerLimitGrowsWithTheHold() {
+        #expect(abs(Dictation.answerLimit(held: 2) - 8.2) < 1e-9)
+        #expect(Dictation.answerLimit(held: 120) == 20)
+        #expect(Dictation.answerLimit(held: DictationPress.longest) == 30)
+    }
+
+    @Test func theSilenceWarningStaysUntilSoundComes() async {
+        let rig = DictationRig()
+        rig.dictation.keyDown()
+        await rig.settle()
+        rig.now = rig.now.addingTimeInterval(Dictation.silentAfter)
+        rig.dictation.tick()
+        #expect(rig.shown == .silent)
+        rig.dictation.tick()
+        #expect(rig.shown == .silent)
+        rig.mic.speak(0.1)
+        rig.dictation.tick()
+        #expect(rig.shown == .listening(nil))
+        rig.dictation.cancelled(byEscape: false)
+    }
+
+    @Test func aMicrophoneThatStartsLateButStaysSilentKeepsTheWarning() async {
+        let rig = DictationRig()
+        rig.dictation.keyDown()
+        await rig.settle()
+        rig.now = rig.now.addingTimeInterval(Dictation.silentAfter)
+        rig.dictation.tick()
+        #expect(rig.shown == .silent)
+        rig.mic.speak(0.1, level: 0.0001)
+        rig.dictation.tick()
+        #expect(rig.shown == .silent)
+        rig.dictation.cancelled(byEscape: false)
+    }
+
+    @Test func aPressWhileTalkingToTheCallSaysWhy() {
+        let rig = DictationRig()
+        rig.dictation.talking = { true }
+        rig.dictation.keyDown()
+        #expect(rig.holds.isEmpty)
+        #expect(rig.notice.contains("busy with your call"))
+    }
+
+    @Test func secureTypingIsAnnouncedWhileYouSpeak() async {
+        let rig = DictationRig()
+        rig.dictation.secureInput = { true }
+        await rig.hold()
+        rig.dictation.tick()
+        #expect(rig.shown == .listening("Secure typing is on: it will be copied"))
+        rig.dictation.cancelled(byEscape: false)
+    }
+
+    @Test func writeInTranslatesOnlyWhenTheLanguagesDiffer() async {
+        let rig = DictationRig()
+        rig.settings.writeIn = "en"
+        rig.dictation.translate = { text, target, _ in "[\(target)] \(text)" }
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Salam.", language: "az")
+        #expect(rig.focus.typed == [" [en] Salam."])
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Hello.", language: "en")
+        #expect(rig.focus.typed.last == " Hello.")
+    }
+
+    @Test func tryAgainAndPasteLastCheckBeforeLeavingThePanel() async {
+        let rig = DictationRig()
+        rig.dictation.retry()
+        rig.dictation.pasteLast()
+        #expect(rig.panelClosed == 0)
+        await rig.hold()
+        await rig.release()
+        rig.streams[0].send(.closed("The network connection was lost."))
+        await rig.settle()
+        #expect(rig.dictation.canRetry)
+        await rig.hold()
+        rig.dictation.retry()
+        #expect(rig.panelClosed == 0)
+        rig.dictation.cancelled(byEscape: false)
+        var ran = 0
+        rig.dictation.runRecording = { _, _, _, _ in
+            ran += 1
+            return DictationRun.Result(text: "Recovered words.", language: "en", ready: 0.3, wait: 0.4)
+        }
+        rig.dictation.retry()
+        await rig.settle()
+        #expect(rig.panelClosed == 1)
+        #expect(ran == 1)
+        #expect(rig.focus.typed.last == " Recovered words.")
+        rig.dictation.pasteLast()
+        await rig.settle()
+        #expect(rig.panelClosed == 2)
+        #expect(rig.focus.typed.last == " Recovered words.")
+        #expect(rig.focus.typed.count == 2)
+    }
+
+    @Test func googlesErrorsSayWhatToDo() {
+        #expect(DictationTrouble.message("API key not valid. Please pass a valid API key.", kept: true).contains("didn't accept your key"))
+        #expect(DictationTrouble.message("HTTP 403", kept: true).contains("Try again"))
+        #expect(DictationTrouble.kind("HTTP 401") == .key)
+        #expect(DictationTrouble.kind("HTTP 429") == .quota)
+        #expect(DictationTrouble.message("Resource has been exhausted (e.g. check quota).", kept: true).contains("limit"))
+        #expect(DictationTrouble.message("User location is not supported for the API use.", kept: false).contains("country"))
+        #expect(!DictationTrouble.keepsWords("User location is not supported for the API use."))
+        #expect(DictationTrouble.keepsWords(nil))
+        #expect(DictationTrouble.message(DictationTrouble.noAnswer, kept: true).hasPrefix("Google didn't answer in time."))
+        #expect(DictationTrouble.message("The network connection was lost.", kept: true).hasPrefix("Couldn't reach Google."))
+        #expect(DictationTrouble.message("The network connection was lost.", kept: false).contains("internet"))
+    }
+
+    @Test func blockingProblemsComeBeforeTheOptionalOne() {
+        func first(key: Bool = true, mic: Bool = false, permission: Bool = false, taken: Bool = false, reopen: Bool = false, trusted: Bool = false) -> DictationIssue? {
+            DictationIssue.first(key: key, micDenied: mic, keyPermission: permission, keyTaken: taken, relaunch: reopen, trusted: trusted)
+        }
+        #expect(first(key: false) == .noKey)
+        #expect(first(mic: true) == .micDenied)
+        #expect(first(permission: true) == .keyPermission)
+        #expect(first(taken: true) == .keyTaken)
+        #expect(first(reopen: true) == .relaunch)
+        #expect(first() == .accessibility)
+        #expect(first(trusted: true) == nil)
+    }
+
+    @Test func recoveryLinksShowWhateverTheProblemIs() {
+        #expect(DictationPanelLine.showsRecovery(enabled: true, canRetry: true, last: false))
+        #expect(DictationPanelLine.showsRecovery(enabled: true, canRetry: false, last: true))
+        #expect(!DictationPanelLine.showsRecovery(enabled: true, canRetry: false, last: false))
+        #expect(!DictationPanelLine.showsRecovery(enabled: false, canRetry: true, last: true))
+        #expect(DictationTrouble.message("The network connection was lost.", kept: true).contains("Try again"))
+    }
+
+    @Test func theFnHintShowsInThePanelOnlyWhenItMatters() {
+        #expect(DictationPanelLine.showsFnHint(enabled: true, key: DictationKeys.fn, fnAction: true))
+        #expect(!DictationPanelLine.showsFnHint(enabled: true, key: DictationKeys.fn, fnAction: false))
+        #expect(!DictationPanelLine.showsFnHint(enabled: true, key: Shortcut(keyCode: kVK_RightCommand, modifiers: 0), fnAction: true))
+        #expect(!DictationPanelLine.showsFnHint(enabled: false, key: DictationKeys.fn, fnAction: true))
+    }
+
+    @Test func aReleaseTheListenerMissedNeedsTheKeySeenFirst() {
+        var watch = DictationKeyWatch()
+        let seen = [false, nil, true, false, false, false].map { watch.released(down: $0) }
+        #expect(seen == [false, false, false, false, false, true])
+        watch.reset()
+        let afterReset = watch.released(down: false)
+        #expect(!afterReset)
+        #expect(DictationKeyWatch.flag(for: kVK_Function) == .maskSecondaryFn)
+        #expect(DictationKeyWatch.flag(for: kVK_RightCommand) == .maskCommand)
+        #expect(DictationKeyWatch.modifiers(for: Shortcut(keyCode: kVK_RightOption, modifiers: 0)) == optionKey)
+        #expect(DictationKeyWatch.modifiers(for: DictationKeys.fn) == 0)
+        #expect(DictationKeyWatch.modifiers(for: Shortcut(keyCode: kVK_Space, modifiers: controlKey | shiftKey)) == controlKey | shiftKey)
+    }
+
+    @Test func audioBeforeTheConnectionOpensIsNotLost() {
+        let sink = DictationSink()
+        sink.add(Data(count: 1_000))
+        let stream = StreamFake { _ in }
+        sink.attach(stream)
+        #expect(stream.received == 1_000)
+        sink.add(Data(count: 500))
+        #expect(stream.received == 1_500)
+        sink.close()
+        sink.add(Data(count: 500))
+        #expect(stream.received == 1_500)
+    }
+}
+
+// MARK: - Nothing you dictate reaches the call
+
+@MainActor
+@Suite struct DictationCallTests {
+    private func buffer(_ level: Float, seconds: Double) -> AVAudioPCMBuffer {
+        let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+        let frames = AVAudioFrameCount(seconds * 16_000)
+        let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+        buf.frameLength = frames
+        let d = buf.floatChannelData![0]
+        for i in 0..<Int(frames) { d[i] = i % 2 == 0 ? level : -level }
+        return buf
+    }
+
+    private func feed(_ speak: SpeakEngine, _ level: Float, _ seconds: Double) {
+        for _ in 0..<Int((seconds / 0.01).rounded()) { speak.hear(buffer(level, seconds: 0.01)) }
+    }
+
+    @Test func handsFreeDoesNotHearWhatYouDictate() async throws {
+        let speak = SpeakEngine(settings: AppSettings(), voiceMic: VoiceMic())
+        var began = 0
+        var cleared = 0
+        speak.onLive = { phase, _, _ in
+            if phase == .listening { began += 1 }
+            if phase == .idle { cleared += 1 }
+        }
+        feed(speak, 0.0005, 3)
+        speak.holdForDictation(true)
+        feed(speak, 0.05, 2)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(began == 0)
+        speak.holdForDictation(false)
+        feed(speak, 0.0005, 1)
+        feed(speak, 0.05, 1)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(began == 1)
+
+        speak.holdForDictation(true)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(cleared == 1)
+        feed(speak, 0.05, 2)
+        speak.holdForDictation(false)
+        feed(speak, 0.0005, 2)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(began == 1)
+    }
+
+    @Test func theRoomAndTheForwardedVoicePauseWithTheKey() {
+        let speak = SpeakEngine(settings: AppSettings(), voiceMic: VoiceMic())
+        speak.pauseForward(.dictation)
+        speak.holdForDictation(true)
+        #expect(!speak.forwardOpen)
+        speak.resumeForward(.dictation)
+        speak.holdForDictation(false)
+        #expect(speak.forwardOpen)
+    }
+}

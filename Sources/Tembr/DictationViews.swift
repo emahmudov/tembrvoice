@@ -11,7 +11,7 @@ final class DictationIndicator {
         case listening(String?)
         case silent
         case writing(String?)
-        case done
+        case done(String?)
         case notice(String, problem: Bool)
     }
 
@@ -24,6 +24,7 @@ final class DictationIndicator {
 
     let state = State()
     let level: DictationLevel
+    var onScreen = true
     private var panel: NSPanel?
     private var hideWork: DispatchWorkItem?
 
@@ -35,11 +36,13 @@ final class DictationIndicator {
         hideWork?.cancel()
         hideWork = nil
         state.shown = shown
-        let panel = self.panel ?? make()
-        self.panel = panel
-        place(panel)
-        panel.orderFrontRegardless()
-        announce(shown)
+        if onScreen {
+            let panel = self.panel ?? make()
+            self.panel = panel
+            place(panel)
+            panel.orderFrontRegardless()
+            announce(shown)
+        }
         guard let seconds else { return }
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.hide() } }
         hideWork = work
@@ -83,6 +86,7 @@ final class DictationIndicator {
         case .listening: text = "Listening"
         case .silent: text = DictationPill.silentText
         case .notice(let notice, _): text = notice
+        case .done(let note?): text = "Done, \(note)"
         case .starting, .writing, .done: return
         }
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -96,6 +100,16 @@ struct DictationPill: View {
 
     static let silentText = "No sound from the microphone. Check it in Tembr Settings, Microphones."
 
+    static var capsule: some View {
+        ZStack {
+            Capsule().fill(Color(nsColor: .windowBackgroundColor))
+            Capsule().fill(Color(nsColor: .separatorColor))
+            Capsule().fill(Color(nsColor: .windowBackgroundColor)).padding(1)
+        }
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.22), radius: 10, y: 3)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
@@ -104,9 +118,7 @@ struct DictationPill: View {
                     .font(.system(size: 13))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
-                    .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor)))
-                    .shadow(color: .black.opacity(0.22), radius: 10, y: 3)
+                    .background { Self.capsule }
                     .padding(.bottom, 12)
                     .accessibilityElement(children: .combine)
             }
@@ -133,8 +145,11 @@ struct DictationPill: View {
                 Text(Self.silentText).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: 420)
-        case .done:
-            Label("Done", systemImage: "checkmark.circle.fill").fontWeight(.medium).foregroundStyle(Tone.ok)
+        case .done(let note):
+            HStack(spacing: 8) {
+                Label("Done", systemImage: "checkmark.circle.fill").fontWeight(.medium).foregroundStyle(Tone.ok)
+                if let note { Text(note).font(.system(size: 11.5)).foregroundStyle(.secondary) }
+            }
         case .writing(let language):
             HStack(spacing: 9) {
                 ProgressView().controlSize(.small)
@@ -172,6 +187,12 @@ struct DictationBars: View {
 
 // MARK: - Settings
 
+enum DictationText {
+    static let newLine = "Say “new line”, in English, Russian or Turkish, to start a new line."
+
+    static let clipboard = "Web pages and some apps get the text through your clipboard. To put your own copy back, Tembr must read the clipboard, and macOS asks you first: choose Always Allow for Tembr under Privacy & Security, Paste from Other Apps. Until then, the pasted text replaces what you had copied."
+}
+
 struct DictationSection<KeyField: View>: View {
     @ObservedObject var dictation: Dictation
     @ObservedObject var settings: DictationSettings
@@ -185,6 +206,7 @@ struct DictationSection<KeyField: View>: View {
             }
             if settings.enabled {
                 if let issue = dictation.issue { issueRow(issue) }
+                if dictation.asksForClipboard { clipboardRow }
                 LabeledContent {
                     keyField
                 } label: {
@@ -212,7 +234,7 @@ struct DictationSection<KeyField: View>: View {
                 Toggle(isOn: $settings.exactWords) {
                     Text("Keep my exact words")
                     Text(settings.exactWords ? "Every word as you said it, with ums and repeats."
-                         : "Off: Google adds punctuation and leaves out ums, repeats and words you take back. Say “new line” to start a new line.")
+                         : "Off: Google adds punctuation and leaves out ums, repeats and words you take back. \(DictationText.newLine)")
                 }
                 Toggle(isOn: $settings.sounds) {
                     Text("Sounds")
@@ -222,17 +244,31 @@ struct DictationSection<KeyField: View>: View {
         } header: {
             Text("Dictation")
         } footer: {
-            Text("While you hold the key, your voice goes from this Mac to Google to be written down, and the words in your list help it spell names. Tembr saves nothing: only your last dictation stays in memory, for Paste last dictation, until Tembr quits.")
+            Text("While you hold the key, your voice goes from this Mac to Google to be written down, and the words in your list help it spell names. With Write in, the text also goes to a second Google model to be translated. Tembr keeps no text or audio: only your last dictation stays in memory, for Paste last dictation, until Tembr quits. The technical log notes when you dictated and how long it took, never your words.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .onAppear { dictation.refresh() }
     }
 
     static var writeLanguages: [Lang] {
         var seen = Set<String>()
         return targetLanguages.filter { seen.insert($0.code).inserted }.sorted { $0.englishName < $1.englishName }
+    }
+
+    private var clipboardRow: some View {
+        LabeledContent {
+            Button("Allow…") { dictation.allowClipboard() }
+        } label: {
+            Label {
+                Text("Give your clipboard back after pasting")
+                Text(DictationText.clipboard)
+            } icon: {
+                Image(systemName: "doc.on.clipboard").foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func issueRow(_ issue: DictationIssue) -> some View {
@@ -270,7 +306,15 @@ struct DictationPanelLine: View {
             }
             if let issue = dictation.issue {
                 Button(issue.fix) { dictation.fix(issue) }
-            } else if settings.enabled, dictation.canRetry || dictation.lastText != nil {
+            } else if DictationPanelLine.showsFnHint(enabled: settings.enabled, key: settings.key, fnAction: FnKey.hasSystemAction) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("If fn also opens emoji or switches the input source, set “Press 🌐 key to” to “Do Nothing”.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Keyboard Settings") { FnKey.openKeyboardSettings() }.buttonStyle(.link)
+                }
+                .font(.system(size: 11.5))
+            }
+            if DictationPanelLine.showsRecovery(enabled: settings.enabled, canRetry: dictation.canRetry, last: dictation.lastText != nil) {
                 HStack(spacing: 14) {
                     if dictation.canRetry { Button("Try again") { dictation.retry() } }
                     if dictation.lastText != nil { Button("Paste last dictation") { dictation.pasteLast() } }
@@ -282,7 +326,12 @@ struct DictationPanelLine: View {
         .padding(.top, 12)
         .overlay(alignment: .top) { Divider() }
         .padding(.top, 12)
+        .onAppear { dictation.refresh() }
     }
+
+    static func showsRecovery(enabled: Bool, canRetry: Bool, last: Bool) -> Bool { enabled && (canRetry || last) }
+
+    static func showsFnHint(enabled: Bool, key: Shortcut, fnAction: Bool) -> Bool { enabled && key == DictationKeys.fn && fnAction }
 
     @ViewBuilder private var caption: some View {
         Group {
@@ -344,9 +393,17 @@ extension AppModel {
         dictation.talking = { [weak self] in self?.speakPhase == .listening }
         dictation.talkKey = { [weak self] in self?.settings.talkKey ?? .defaultTalk }
         dictation.openSettings = { [weak self] in self?.openSettings() }
+        dictation.relaunch = { [weak self] in self?.relaunch() }
+        dictation.talkLanguage = { [weak self] in self?.settings.speakFrom }
         dictation.holdChanged = { [weak self] held in
-            if held { self?.speak.pauseForward(.dictation) } else { self?.speak.resumeForward(.dictation) }
+            guard let self else { return }
+            if held { self.speak.pauseForward(.dictation) } else { self.speak.resumeForward(.dictation) }
+            self.speak.holdForDictation(held)
+            let muted = held || self.speak.phase == .listening
+            self.listen.setRoomMuted(muted)
+            self.roomListen.setRoomMuted(muted)
         }
+        dictation.settings.adoptTalkLanguage(settings.speakFrom)
         dictation.apply()
     }
 
@@ -397,7 +454,8 @@ extension AppModel {
         case "listening": .listening(dictation.settings.writeInName.map { "Types in \($0)" })
         case "silent": .silent
         case "writing": .writing(dictation.settings.writeInName)
-        case "done": .done
+        case "done": .done(nil)
+        case "kept": .done(Dictation.keptNote)
         case "problem": .notice("Couldn't reach Google. Your words are kept: open Tembr in the menu bar and choose Try again.", problem: true)
         case "tap": .notice("Hold the key while you speak, then let go.", problem: false)
         default: .notice(Dictation.copiedMessage(.notText), problem: false)

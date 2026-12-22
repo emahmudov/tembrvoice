@@ -51,7 +51,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Only to reach the AI server you set up on your local network. The app doesn't look for or connect to other devices.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Tembr uses the microphone only while you hold the talk key, to translate what you say.</string>
+	<string>Tembr uses the microphone only while you hold the talk key or the dictation key, to translate what you say or to type it for you.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>To save your call transcripts in the folder you chose.</string>
 	<key>NSRemovableVolumesUsageDescription</key>

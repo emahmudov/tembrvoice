@@ -170,6 +170,7 @@ struct TembrPanel: View {
             state.padding(.top, 14)
             if settings.speakEnabled, model.interpretIssue == nil { lastSentence }
             subtitles
+            DictationPanelLine(dictation: model.dictation, settings: model.dictation.settings)
             footer
         }
         .padding(.horizontal, 16)

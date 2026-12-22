@@ -14,6 +14,21 @@ import Testing
         #expect(GoogleKey.verdict(status: 503, body: Data()) == .offline)
     }
 
+    @Test func onlyTextShapedLikeAGoogleKeySavesItselfWhenPasted() {
+        let body = String(repeating: "Ab3_-", count: 7)
+        #expect(GoogleKey.looksLikeKey("AIza" + body))
+        #expect(GoogleKey.looksLikeKey("  AIza" + body + " \n"))
+        #expect(GoogleKey.looksLikeKey("AQ." + body + "x.y"))
+        #expect(!GoogleKey.looksLikeKey("AIza" + body.dropLast()))
+        #expect(!GoogleKey.looksLikeKey("AIza" + body + "A"))
+        #expect(!GoogleKey.looksLikeKey("AIza" + body.dropLast() + "!"))
+        #expect(!GoogleKey.looksLikeKey("sk-proj-" + body + body))
+        #expect(!GoogleKey.looksLikeKey("ghp_" + body + "x"))
+        #expect(!GoogleKey.looksLikeKey("my password is correct horse battery staple, please keep it"))
+        #expect(!GoogleKey.looksLikeKey("AQ.short"))
+        #expect(!GoogleKey.looksLikeKey(""))
+    }
+
     @Test func theCheckSendsTheKeyInAHeaderNotTheAddress() {
         #expect(GoogleKey.checkURL.query?.contains("key=") == false)
         #expect(GoogleKey.checkURL.host == "generativelanguage.googleapis.com")

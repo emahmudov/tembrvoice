@@ -151,7 +151,10 @@ struct TembrSettingsView: View {
         } header: {
             Text("Google key")
         } footer: {
-            Note("On a free key, Google may use the audio it gets to improve its products. On a key with billing turned on, it doesn't. [Open Google AI Studio](https://aistudio.google.com/apikey)")
+            VStack(alignment: .leading, spacing: 6) {
+                Note("On a free key, Google may use the audio it gets to improve its products. On a key with billing turned on, it doesn't. [Open Google AI Studio](https://aistudio.google.com/apikey)")
+                Note("Let the key use only the Gemini API: on the API Keys page of Google AI Studio, a key marked Unrestricted can be set to Restrict to Gemini API only. In the Google Cloud console, the same is APIs & Services › Credentials › your key › API restrictions › Generative Language API. With billing on, set a budget alert in Billing › Budgets & alerts.")
+            }
         }
     }
 
@@ -403,7 +406,7 @@ struct GoogleKeyEntry: View {
                     .frame(maxWidth: 380)
                     .onSubmit(save)
                     .onChange(of: draft) { old, new in
-                        if old.isEmpty, new.trimmingCharacters(in: .whitespacesAndNewlines).count >= 30 { save() }
+                        if old.isEmpty, GoogleKey.looksLikeKey(new) { save() }
                     }
                 Button("Save", action: save)
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || checking)

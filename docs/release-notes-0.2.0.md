@@ -41,8 +41,8 @@ Why: 0.1.0 kept its permissions in a way that another app calling itself Tembr c
 SHA-256 of the files, also in `checksums.txt`:
 
 ```
-<SHA-256 of Tembr-0.2.0-macOS-AppleSilicon.dmg>  Tembr-0.2.0-macOS-AppleSilicon.dmg
-<SHA-256 of Tembr-0.2.0-macOS-Intel.dmg>  Tembr-0.2.0-macOS-Intel.dmg
+51f6e1f10a50a4915ccf09cbc2709b0cbdd018eac3d4f0a9ed9ff7fb50fb3843  Tembr-0.2.0-macOS-AppleSilicon.dmg
+9afcc305afbf918ef21c76bdfb35872afb00aa44844b3bd9823a649bdd4fefcf  Tembr-0.2.0-macOS-Intel.dmg
 ```
 
-To check a download, run `shasum -a 256` on it in Terminal and compare the result with the line above.
+To check a download, run `shasum -a 256` on it in Terminal and compare the result with its line above.

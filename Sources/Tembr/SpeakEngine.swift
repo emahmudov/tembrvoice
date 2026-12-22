@@ -300,7 +300,7 @@ final class SpeakEngine {
     var callHears = false
     var forwardMode = VoiceForward.Mode.auto
     private(set) var forwarding = false
-    private var forwardRetryAt = Date.distantPast
+    private var forwardRetry = ForwardRetry()
     private var forwardRestart: DispatchWorkItem?
     var onForwardChange: (() -> Void)?
     private var playing = 0 {
@@ -349,34 +349,57 @@ final class SpeakEngine {
                                          micAllowed: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
         let input = wanted ? forwardInput : nil
         let output = wanted ? outputDevice() : nil
+        let now = Date()
         if forwarding {
-            if let input, let output, forwarder.serves(input: input, output: output) {
-                if forwardRestart != nil { return }
-                if forwarder.outputStalled {
-                    restartForwardOutput("it stopped playing")
-                    return
+            var why = "no longer needed"
+            if let input, let output {
+                why = "devices changed"
+                if forwarder.serves(input: input, output: output) {
+                    if forwardRestart != nil { return }
+                    if forwarder.outputStalled {
+                        restartForwardOutput("it stopped playing")
+                        return
+                    }
+                    let steady = forwarder.startedAt.map { now.timeIntervalSince($0) >= ForwardRetry.steady } ?? false
+                    guard let problem = forwarder.problem else {
+                        if steady, forwardRetry.failures > 0 { forwardRetry.reset() }
+                        return
+                    }
+                    why = "\(problem)"
+                    if steady { forwardRetry.reset() }
+                    forwardRetry.failed(at: now)
                 }
-                if forwarder.healthy { return }
+            } else {
+                forwardRetry.reset()
             }
-            debugLog("voice forward: stopped (\(input == nil || output == nil ? "no longer needed" : "devices changed or audio stalled"))")
+            debugLog("voice forward: stopped (\(why))")
             forwardRestart?.cancel()
             forwardRestart = nil
             forwarder.stop()
             forwarding = false
             onForwardChange?()
         }
-        guard let input, let output, Date() >= forwardRetryAt else { return }
+        guard let input, let output, forwardRetry.ready(at: now) else { return }
         forwarder.onBroken = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.restartForwardOutput("its device changed") } }
         }
+        forwarder.onInputChanged = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.forwardInputChanged() } }
+        }
         if forwarder.start(input: input, output: output, open: forwardOpen) {
             forwarding = true
-            forwardRetryAt = .distantPast
             gateForward()
         } else {
-            forwardRetryAt = Date().addingTimeInterval(3)
+            forwardRetry.failed(at: now)
+            debugLog(String(format: "voice forward: next try in %.0f s", ForwardRetry.delay(after: forwardRetry.failures)))
         }
         onForwardChange?()
+    }
+
+    private func forwardInputChanged() {
+        guard forwarding else { return }
+        debugLog("voice forward: the microphone changed its rate or went away")
+        refreshForward()
     }
 
     func voiceMicChanged() {

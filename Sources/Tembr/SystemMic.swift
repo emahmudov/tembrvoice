@@ -34,12 +34,17 @@ extension AudioDevices {
         }
     }
 
-    static var defaultInput: OutputDevice? {
+    static var defaultInputID: AudioObjectID? {
         var id = AudioObjectID(0)
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
         var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
                                               mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id) == noErr else { return nil }
+        return id
+    }
+
+    static var defaultInput: OutputDevice? {
+        guard let id = defaultInputID else { return nil }
         return inputs().first { $0.id == id }
     }
 
@@ -118,8 +123,11 @@ final class SystemMic {
     }
 
     var recordingDevice: OutputDevice? {
-        device(SystemMicPlan.recording(chosen: settings.speakMic, saved: settings.savedSystemInput,
-                                       current: AudioDevices.defaultInput?.uid, inputs: plan))
+        let all = AudioDevices.inputs()
+        let current = AudioDevices.defaultInputID.flatMap { id in all.first { $0.id == id } }
+        let uid = SystemMicPlan.recording(chosen: settings.speakMic, saved: settings.savedSystemInput, current: current?.uid,
+                                          inputs: all.map { .init(uid: $0.uid, isVirtual: $0.isVirtualMic) })
+        return all.first { $0.uid == uid }
     }
 
     var realInputs: [OutputDevice] { AudioDevices.inputs().filter { !$0.isVirtualMic } }

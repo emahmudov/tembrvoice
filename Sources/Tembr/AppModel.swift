@@ -1837,10 +1837,16 @@ final class AppModel: ObservableObject {
         MainThreadWatchdog.shared.start()
     }
 
+    static let micDebugCommands: Set<String> = ["handsFreeDump", "forward", "forwardDelay", "forwardRecord", "forwardTone",
+                                                "forwardPause", "forwardResume", "voiceMicRun"]
+
     func debugCommand(_ cmd: String) {
         debugLog("debug command: \(cmd)")
         let parts = cmd.split(separator: ":", maxSplits: 1).map(String.init)
         let arg = parts.count > 1 ? parts[1] : ""
+        if Self.micDebugCommands.contains(parts.first ?? ""), !DevBuild.isDev {
+            return debugFail("\(parts.first ?? ""): only in dev builds, it opens or records the microphone", code: "dev_only")
+        }
         switch parts.first ?? "" {
         case "ping":
             let snapshot = debugSnapshot(["build"])

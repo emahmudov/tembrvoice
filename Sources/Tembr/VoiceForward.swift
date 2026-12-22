@@ -98,6 +98,26 @@ enum ForwardNotice {
     static func dismiss(_ defaults: UserDefaults = .standard) { defaults.set(true, forKey: key) }
 }
 
+struct ForwardRetry: Equatable {
+    static let steady: TimeInterval = 30
+    private(set) var failures = 0
+    private(set) var at = Date.distantPast
+
+    static func delay(after failures: Int) -> TimeInterval { failures < 2 ? 0 : min(60, 3 * pow(2, Double(failures - 2))) }
+
+    func ready(at now: Date) -> Bool { now >= at }
+
+    mutating func failed(at now: Date) {
+        failures += 1
+        at = now.addingTimeInterval(Self.delay(after: failures))
+    }
+
+    mutating func reset() {
+        failures = 0
+        at = .distantPast
+    }
+}
+
 struct ForwardWatch {
     static let hold: TimeInterval = 5
     private(set) var on = false
@@ -495,7 +515,10 @@ final class VoiceForwarder: @unchecked Sendable {
     private(set) var startedAt: Date?
     private var outputSince: Date?
     private var buffers: [(device: AudioObjectID, frames: UInt32)] = []
+    private var watching: (device: AudioObjectID, block: AudioObjectPropertyListenerBlock)?
+    private static let watched = [kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyDeviceIsAlive]
     var onBroken: (() -> Void)?
+    var onInputChanged: (() -> Void)?
 
     var running: Bool { pipe != nil }
 
@@ -509,14 +532,18 @@ final class VoiceForwarder: @unchecked Sendable {
             && self.input?.id == input.id && self.output?.id == output.id
     }
 
-    var healthy: Bool {
-        guard let pipe, let input, let engine, !broken, engine.isRunning else { return false }
-        if DeviceInfo.rate(input.id) != inputRate { return false }
+    enum Problem: Equatable { case stopped, rateChanged, micStalled, outputStalled }
+
+    var problem: Problem? {
+        guard let pipe, let input, let engine, !broken, engine.isRunning else { return .stopped }
+        if DeviceInfo.rate(input.id) != inputRate { return .rateChanged }
         let now = HostClock.now
-        if let startedAt, Date().timeIntervalSince(startedAt) >= 2, HostClock.seconds(now &- pipe.lastInput) >= 1 { return false }
-        if let outputSince, Date().timeIntervalSince(outputSince) >= 1, HostClock.seconds(now &- pipe.lastOutput) >= 0.5 { return false }
-        return true
+        if let startedAt, Date().timeIntervalSince(startedAt) >= 2, HostClock.seconds(now &- pipe.lastInput) >= 1 { return .micStalled }
+        if let outputSince, Date().timeIntervalSince(outputSince) >= 1, HostClock.seconds(now &- pipe.lastOutput) >= 0.5 { return .outputStalled }
+        return nil
     }
+
+    var healthy: Bool { problem == nil }
 
     var outputStalled: Bool {
         guard let pipe, let outputSince, Date().timeIntervalSince(outputSince) >= 1 else { return false }
@@ -568,6 +595,7 @@ final class VoiceForwarder: @unchecked Sendable {
         self.pipe = pipe
         self.proc = id
         self.engine = engine
+        watch(input.id)
         self.input = input
         self.output = output
         self.format = stereo
@@ -581,6 +609,7 @@ final class VoiceForwarder: @unchecked Sendable {
     }
 
     func stop() {
+        unwatch()
         if let proc, let input {
             AudioDeviceStop(input.id, proc)
             AudioDeviceDestroyIOProcID(input.id, proc)
@@ -596,6 +625,26 @@ final class VoiceForwarder: @unchecked Sendable {
         startedAt = nil
         outputSince = nil
         broken = false
+    }
+
+    private func watch(_ device: AudioObjectID) {
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.onInputChanged?() }
+        for selector in Self.watched {
+            var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                  mElement: kAudioObjectPropertyElementMain)
+            AudioObjectAddPropertyListenerBlock(device, &addr, .main, block)
+        }
+        watching = (device, block)
+    }
+
+    private func unwatch() {
+        guard let watching else { return }
+        for selector in Self.watched {
+            var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                  mElement: kAudioObjectPropertyElementMain)
+            AudioObjectRemovePropertyListenerBlock(watching.device, &addr, .main, watching.block)
+        }
+        self.watching = nil
     }
 
     private func restoreBuffers() {

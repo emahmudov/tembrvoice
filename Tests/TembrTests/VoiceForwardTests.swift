@@ -457,6 +457,31 @@ import Testing
         #expect(VoiceForward.wanted(callHears: true, mode: .auto, handsFree: false, micAllowed: true))
     }
 
+    @Test func restartsBackOffUntilForwardingRunsSteadily() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 20_000)
+        var retry = ForwardRetry()
+        #expect(retry.ready(at: t0))
+        retry.failed(at: t0)
+        #expect(retry.ready(at: t0))
+        var waits: [TimeInterval] = []
+        for _ in 0..<7 {
+            retry.failed(at: t0)
+            waits.append(retry.at.timeIntervalSince(t0))
+        }
+        #expect(waits == [3, 6, 12, 24, 48, 60, 60])
+        #expect(!retry.ready(at: t0 + 59))
+        #expect(retry.ready(at: t0 + 60))
+        retry.reset()
+        #expect(retry.failures == 0)
+        #expect(retry.ready(at: t0))
+    }
+
+    @MainActor @Test func debugCommandsThatOpenTheMicAreForDevBuildsOnly() {
+        for command in ["forward", "forwardRecord", "forwardDelay", "forwardTone", "forwardPause", "forwardResume", "handsFreeDump", "voiceMicRun"] {
+            #expect(AppModel.micDebugCommands.contains(command), "\(command)")
+        }
+    }
+
     @Test func audioBuffersStayNearFiveMillisecondsAtAnyRate() {
         #expect(VoiceForwarder.ioFrames(at: 48_000) == 256)
         #expect(VoiceForwarder.ioFrames(at: 44_100) == 235)

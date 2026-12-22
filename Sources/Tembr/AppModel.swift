@@ -39,6 +39,9 @@ final class AppModel: ObservableObject {
     lazy var systemMic = SystemMic(settings: settings)
     @Published private(set) var systemMicState: SystemMic.State = .off
     @Published var micGuide: MicUser?
+    @Published private(set) var forwardingTo: String?
+    var forwardWatch = ForwardWatch()
+    var forwardApp: String?
     @Published var voicePickerOpen = false
     @Published var aiModelsOpen = false
 
@@ -264,6 +267,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.speak.newOutputEngine()
+                self.speak.voiceMicChanged()
                 if self.listen.isRunning { self.listen.reconnectAudio() }
                 if self.roomListen.isRunning, !self.roomListen.hearsEchoCancelled { self.roomListen.reconnectAudio() }
             }
@@ -313,6 +317,7 @@ final class AppModel: ObservableObject {
         speak.googleKey = { GoogleKey.read() }
         speak.knownWords = { [weak self] in self?.vocabulary.promptLines() ?? [] }
         speak.inputDevice = { [weak self] in self?.systemMic.recordingDevice }
+        speak.onForwardChange = { [weak self] in self?.updateForwardingTo() }
         let roomMic = { [weak self] () -> OutputDevice? in
             MainActor.assumeIsolated { AudioDevices.roomMic(excluding: self?.fakeGoneMics ?? [], preferredUID: self?.settings.roomMicUID) }
         }
@@ -527,6 +532,24 @@ final class AppModel: ObservableObject {
         let target = outputs.first { !settings.speakOutput.isEmpty && $0.uid == settings.speakOutput } ?? virtualMic
         let users = virtualMic != nil ? target.map { MicUsers.current(virtualMic: $0.id) } ?? [] : []
         if users != micUsers { micUsers = users }
+        refreshForward()
+    }
+
+    func refreshForward() {
+        let app = VoiceForward.callApp(micUsers)
+        if let app { forwardApp = app.name }
+        let hears = forwardWatch.tick(hearing: app != nil, at: Date())
+        if speak.callHears != hears {
+            speak.callHears = hears
+            debugLog("voice forward: \(hears ? "\(app?.name ?? "a call app") listens to \(virtualMic?.name ?? "the virtual mic")" : "no call app listens any more")")
+        }
+        speak.refreshForward()
+        updateForwardingTo()
+    }
+
+    func updateForwardingTo() {
+        let to = speak.forwarding ? forwardApp ?? "" : nil
+        if to != forwardingTo { forwardingTo = to }
     }
 
     func showMicGuide(_ user: MicUser) {
@@ -2199,6 +2222,22 @@ final class AppModel: ObservableObject {
         case "talkUp": speak.pressEnded()
         case "stall": Thread.sleep(forTimeInterval: Double(arg) ?? 3)
         case "speakVP": speak.echoCancel = arg != "off"
+        case "forward":
+            speak.forwardMode = VoiceForward.Mode(rawValue: arg) ?? .auto
+            refreshForward()
+            debugLog("voice forward: mode \(speak.forwardMode.rawValue), forwarding=\(speak.forwarding)")
+        case "forwardState":
+            debugLog("voice forward: \(speak.forwarder.summary) callHears=\(speak.callHears) mode=\(speak.forwardMode.rawValue) "
+                     + "to=\(forwardingTo ?? "-") open=\(speak.forwardOpen)")
+            DebugRun.reply?.data = speak.forwarder.state
+        case "forwardDelay": Task { await measureForwardDelay(times: Int(arg) ?? 5) }
+        case "forwardRecord":
+            let kv = arg.split(separator: "=", maxSplits: 1).map(String.init)
+            guard kv.count == 2, let seconds = Double(kv[0]) else { return debugFail("forwardRecord: use seconds=path", code: "bad_arg") }
+            Task { await recordVirtualMic(seconds: seconds, to: kv[1]) }
+        case "forwardTone": speak.forwarder.testTone = arg != "off"
+        case "forwardPause": speak.pauseForward(ForwardPause(arg.isEmpty ? "debug" : arg))
+        case "forwardResume": speak.resumeForward(ForwardPause(arg.isEmpty ? "debug" : arg))
         case "voiceMicRun":
             if arg == "off" { voiceMic.detach("debug") } else if let d = AudioDevices.roomMic {
                 voiceMic.prepare(input: d.id) { [voiceMic] ok in
@@ -2392,6 +2431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     func applicationWillTerminate(_ notification: Notification) {
         model.stop()
         model.systemMic.release()
+        model.speak.forwarder.stop()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -2408,6 +2448,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { menu.tembrDockMenu() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if VoiceForward.warnsOnQuit(forwarding: model.speak.forwarding, relaunching: model.relaunching,
+                                    systemQuit: VoiceForward.quitBySystem) {
+            NSApp.activate()
+            let app = model.forwardingTo.flatMap { $0.isEmpty ? nil : $0 }
+            let alert = NSAlert()
+            alert.messageText = "Quit Tembr during your call?"
+            alert.informativeText = app.map {
+                "\($0) uses BlackHole 2ch as its microphone. If Tembr quits, the other side hears silence until you choose your usual microphone in \($0)."
+            } ?? "Your call app uses BlackHole 2ch as its microphone. If Tembr quits, the other side hears silence until you choose your usual microphone there."
+            alert.addButton(withTitle: "Keep Tembr Open")
+            alert.addButton(withTitle: "Quit Anyway")
+            let quit = alert.runModal() == .alertSecondButtonReturn
+            debugLog("quit during a call: \(quit ? "quit anyway" : "kept open")")
+            return quit ? .terminateNow : .terminateCancel
+        }
         guard model.running, model.settings.recordAudio, let id = model.store.liveID,
               !(model.store.session(id)?.lines.isEmpty ?? true) else { return .terminateNow }
         NSApp.activate()

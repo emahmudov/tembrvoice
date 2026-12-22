@@ -77,7 +77,9 @@ final class SpeakEngine {
     var interpret: ((_ wav: Data, _ from: String, _ to: String, _ trace: TranslateTrace) async -> (original: String, translation: String)?)?
     var onTiming: ((SentenceTiming) -> Void)?
     var onLatency: ((Double) -> Void)?
-    var probe: SpeakProbe?
+    var probe: SpeakProbe? {
+        didSet { gateForward() }
+    }
     private var releasedAt: Date?
     private(set) var firstAudioAt: Date?
     private(set) var lastVoice = ""
@@ -87,6 +89,7 @@ final class SpeakEngine {
     let settings: AppSettings
     private(set) var phase: Phase = .idle {
         didSet {
+            gateForward()
             if phase == .idle { unitIdle() }
             if handsFree, phase == .idle || phase == .speaking, !segments.isEmpty {
                 DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.nextSegment() } }
@@ -150,7 +153,12 @@ final class SpeakEngine {
     // MARK: Hands-free
 
     var handsFree = false {
-        didSet { if handsFree != oldValue { refreshHandsFree() } }
+        didSet {
+            if handsFree != oldValue {
+                refreshForward()
+                refreshHandsFree()
+            }
+        }
     }
     static let handsFreeVoiced = 0.8
     private var pressHandsFree = false
@@ -284,6 +292,104 @@ final class SpeakEngine {
         }
         releasedAt = s.end
         finishUtterance()
+    }
+
+    // MARK: Voice forwarding
+
+    let forwarder = VoiceForwarder()
+    var callHears = false
+    var forwardMode = VoiceForward.Mode.auto
+    private(set) var forwarding = false
+    private var forwardRetryAt = Date.distantPast
+    private var forwardRestart: DispatchWorkItem?
+    var onForwardChange: (() -> Void)?
+    private var playing = 0 {
+        didSet { gateForward() }
+    }
+
+    var forwardInput: OutputDevice? {
+        guard let d = inputDevice?(), !d.isVirtualMic else { return nil }
+        return d
+    }
+
+    private(set) var forwardPauses: Set<ForwardPause> = [] {
+        didSet { gateForward() }
+    }
+
+    func pauseForward(_ reason: ForwardPause) {
+        guard !forwardPauses.contains(reason) else { return }
+        debugLog("voice forward: paused for \(reason.reason)")
+        forwardPauses.insert(reason)
+    }
+
+    func resumeForward(_ reason: ForwardPause) {
+        guard forwardPauses.remove(reason) != nil else { return }
+        debugLog("voice forward: \(reason.reason) is over\(forwardPauses.isEmpty ? "" : ", still paused for \(forwardPauses.map(\.reason).sorted().joined(separator: ", "))")")
+    }
+
+    var forwardOpen: Bool {
+        VoiceForward.open(phase: phase, testing: probe != nil, playing: playing > 0, paused: !forwardPauses.isEmpty)
+    }
+
+    func refreshForward() {
+        let wanted = VoiceForward.wanted(callHears: callHears, mode: forwardMode, handsFree: handsFree,
+                                         micAllowed: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
+        let input = wanted ? forwardInput : nil
+        let output = wanted ? outputDevice() : nil
+        if forwarding {
+            if let input, let output, forwarder.serves(input: input, output: output) {
+                if forwardRestart != nil { return }
+                if forwarder.outputStalled {
+                    restartForwardOutput("it stopped playing")
+                    return
+                }
+                if forwarder.healthy { return }
+            }
+            debugLog("voice forward: stopped (\(input == nil || output == nil ? "no longer needed" : "devices changed or audio stalled"))")
+            forwardRestart?.cancel()
+            forwardRestart = nil
+            forwarder.stop()
+            forwarding = false
+            onForwardChange?()
+        }
+        guard let input, let output, Date() >= forwardRetryAt else { return }
+        forwarder.onBroken = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.restartForwardOutput("its device changed") } }
+        }
+        if forwarder.start(input: input, output: output) {
+            forwarding = true
+            forwardRetryAt = .distantPast
+            gateForward()
+        } else {
+            forwardRetryAt = Date().addingTimeInterval(3)
+        }
+        onForwardChange?()
+    }
+
+    func voiceMicChanged() {
+        restartForwardOutput("the voice mic changed")
+    }
+
+    private func restartForwardOutput(_ why: String) {
+        guard forwarding else { return }
+        forwardRestart?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.forwardRestart = nil
+                guard self.forwarding else { return }
+                self.forwarder.restartOutput(why)
+            }
+        }
+        forwardRestart = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    private func gateForward() {
+        let open = forwardOpen
+        guard forwarding, forwarder.open != open else { return }
+        forwarder.open = open
+        debugLog("voice forward: \(open ? "your voice goes through" : forwardPauses.isEmpty ? "held for the translation" : "held")")
     }
 
     private func wireOutput() {
@@ -1000,6 +1106,8 @@ final class SpeakEngine {
     var streamName: () -> String = { "ming" }
 
     func speak(_ text: String, language: String, device override: OutputDevice? = nil, route forced: VoiceRoute? = nil) async {
+        playing += 1
+        defer { playing -= 1 }
         var voiceID: String?
         firstAudioAt = nil
         lastDevice = override ?? outputDevice()

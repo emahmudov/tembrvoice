@@ -38,7 +38,7 @@ python3 scripts/lint.py   # comments, scripts and compiler warnings against scri
 python3 scripts/strings.py
 ```
 
-`scripts/live-check.sh` checks dictation against Google with your own recordings: it streams each recorded sentence the way a held key would and prints words wrong per 100, term hits, seconds from release to text, the delay of writing in another language, and whether cleanup keeps the meaning. It reads the Google key from the Keychain item `dictation-google` and the recordings from outside the repo (`scripts/live-check.sh --help` lists the settings); without `TEMBR_LIVE=1` these tests are skipped.
+`scripts/live-check.sh` checks dictation against Google with your own recordings: it streams each recorded sentence the way a held key would and prints words wrong per 100, term hits, seconds from release to text, the delay of writing in another language, and whether cleanup keeps the meaning. Each run is also saved under `build/live-checks/`, with its time, commit and settings, so its numbers can be checked later. It reads the Google key from the Keychain item `dictation-google` and the recordings from outside the repo (`scripts/live-check.sh --help` lists the settings); without `TEMBR_LIVE=1` these tests are skipped.
 
 If the Xcode licence is not accepted on the Mac, build against the Command Line Tools SDK, and run `scripts/test.sh` again if the first run after a build reports that the `TestingMacros` plugin was not found:
 

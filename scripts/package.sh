@@ -92,6 +92,7 @@ for A in $ARCHS; do
   hdiutil create -quiet -srcfolder "$STAGE" -volname "$NAME" -fs HFS+ -format UDRW -ov build/dmg/rw.dmg
   hdiutil attach -quiet -readwrite -noverify -noautoopen -nobrowse -mountpoint "$MOUNT" build/dmg/rw.dmg
   SetFile -a C "$MOUNT" 2>/dev/null || true
+  rm -rf "$MOUNT/.fseventsd"
   hdiutil detach -quiet "$MOUNT"
   hdiutil convert -quiet build/dmg/rw.dmg -format UDZO -imagekey zlib-level=9 -ov -o "build/$FILE.dmg"
   if [[ -n "${SIGN_IDENTITY:-}" ]]; then
@@ -104,6 +105,6 @@ for A in $ARCHS; do
 done
 
 rm -f build/notary.json
-(cd build && shasum -a 256 "$NAME"-*.dmg "$NAME"-*.zip > checksums.txt)
+(cd build && shasum -a 256 "$NAME"-*.dmg > checksums.txt)
 echo "Packaged:"
 ls -1 "build/$NAME"-*.dmg "build/$NAME"-*.zip build/checksums.txt

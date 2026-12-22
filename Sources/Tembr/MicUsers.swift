@@ -3,25 +3,29 @@ import CoreAudio
 import Foundation
 
 enum CallApps {
-    static let known: Set<String> = MicUsers.meetingApps.union([
+    static let browsers: Set<String> = [
+        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary", "org.chromium.Chromium",
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview", "company.thebrowser.Browser", "org.mozilla.firefox",
+        "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly", "com.microsoft.edgemac", "com.microsoft.edgemac.Beta",
+        "com.microsoft.edgemac.Dev", "com.microsoft.edgemac.Canary", "com.brave.Browser", "com.operasoftware.Opera",
+        "com.operasoftware.OperaGX", "com.vivaldi.Vivaldi", "ru.yandex.desktop.yandex-browser", "com.kagi.kagimacOS",
+        "com.duckduckgo.macos.browser",
+    ]
+
+    static let known: Set<String> = MicUsers.meetingApps.union(browsers).union([
         "com.apple.FaceTime", "com.tinyspeck.slackmacgap", "com.hnc.Discord", "com.hnc.DiscordPTB", "com.hnc.DiscordCanary",
         "ru.keepcoder.Telegram", "com.tdesktop.Telegram", "net.whatsapp.WhatsApp", "com.tencent.xinWeChat",
         "org.whispersystems.signal-desktop", "com.skype.skype", "com.viber.osx", "jp.naver.line.mac", "com.kakao.KakaoTalkMac",
-        "im.riot.app", "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary",
-        "org.chromium.Chromium", "com.apple.Safari", "com.apple.SafariTechnologyPreview", "company.thebrowser.Browser",
-        "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly", "com.microsoft.edgemac",
-        "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev", "com.microsoft.edgemac.Canary", "com.brave.Browser",
-        "com.operasoftware.Opera", "com.operasoftware.OperaGX", "com.vivaldi.Vivaldi", "ru.yandex.desktop.yandex-browser",
-        "com.kagi.kagimacOS", "com.duckduckgo.macos.browser",
+        "im.riot.app",
     ])
 
     static let recorders = [
-        "com.obsproject.obs-studio", "com.apple.QuickTimePlayerX", "com.apple.VoiceMemos", "org.audacityteam.audacity",
-        "net.sourceforge.audacity", "com.rogueamoeba.", "com.apple.garageband", "com.apple.logic", "com.apple.FinalCut",
-        "com.apple.mainstage", "com.timpler.screenstudio", "pl.maketheweb.cleanshotx", "com.loom.desktop", "com.ableton.live",
+        "com.obsproject.obs-studio", "com.lihaoyun6.QuickRecorder", "org.audacityteam.audacity", "net.sourceforge.audacity",
+        "com.rogueamoeba.", "com.timpler.screenstudio", "pl.maketheweb.cleanshotx", "com.loom.desktop", "com.ableton.live",
         "com.cockos.reaper", "com.adobe.Audition", "com.adobe.PremierePro", "com.blackmagic-design.DaVinciResolve",
-        "com.techsmith.", "net.telestream.screenflow", "com.wulkano.kap", "com.ecamm.EcammLive", "com.descript.",
-        "com.steinberg.", "com.avid.", "com.presonus.", "com.image-line.", "com.bitwig.", "com.izotope.",
+        "com.techsmith.", "net.telestream.", "com.wulkano.kap", "com.ecamm.EcammLive", "com.descript.", "com.steinberg.",
+        "com.avid.", "com.presonus.", "com.image-line.", "com.bitwig.", "com.izotope.", "com.streamlabs.slobs",
+        "com.elgato.WaveLink", "com.ocenaudio", "com.goodsnooze.MacWhisper", "so.cap.desktop", "tv.tella.",
     ].map { $0.lowercased() }
 
     static func isRecorder(_ bundleID: String) -> Bool {
@@ -31,9 +35,14 @@ enum CallApps {
 
     static func hears(_ user: MicUser) -> Bool { user.state == .virtualMic && !isRecorder(user.bundleID) }
 
+    static func rank(_ bundleID: String) -> Int {
+        guard known.contains(bundleID) else { return 0 }
+        return browsers.contains(bundleID) ? 1 : 2
+    }
+
     static func unheard(_ users: [MicUser]) -> MicUser? {
-        guard !users.contains(where: hears) else { return nil }
-        return users.first { known.contains($0.bundleID) && $0.state.isOther }
+        let heard = users.filter(hears).map { rank($0.bundleID) }.max() ?? 0
+        return users.filter { $0.state.isOther && rank($0.bundleID) > heard }.max { rank($0.bundleID) < rank($1.bundleID) }
     }
 }
 

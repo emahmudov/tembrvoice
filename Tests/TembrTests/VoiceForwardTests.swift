@@ -344,31 +344,48 @@ import Testing
     }
 
     @Test func recordersAndAudioToolsNeverGetYourVoice() {
-        let tools = ["com.obsproject.obs-studio", "com.apple.QuickTimePlayerX", "com.apple.VoiceMemos", "org.audacityteam.audacity",
-                     "com.rogueamoeba.audiohijack", "com.rogueamoeba.Loopback", "com.rogueamoeba.soundsource",
-                     "com.apple.garageband10", "com.apple.logic10", "com.apple.FinalCut", "com.timpler.screenstudio",
-                     "pl.maketheweb.cleanshotx", "com.loom.desktop", "com.ableton.live", "com.cockos.reaper",
-                     "com.adobe.PremierePro.25", "com.techsmith.camtasia2023", "com.TechSmith.Snagit2024",
-                     "net.telestream.screenflow10", "com.descript.beachcube"]
+        let tools = ["com.obsproject.obs-studio", "com.lihaoyun6.QuickRecorder", "org.audacityteam.audacity", "org.audacityteam.audacity4",
+                     "com.rogueamoeba.audiohijack", "com.rogueamoeba.Loopback", "com.rogueamoeba.soundsource", "com.rogueamoeba.Fission",
+                     "com.timpler.screenstudio", "pl.maketheweb.cleanshotx", "com.loom.desktop", "com.loom.desktop.native",
+                     "com.ableton.live", "com.cockos.reaper", "com.adobe.PremierePro.25", "com.techsmith.camtasia2023",
+                     "com.TechSmith.Snagit2024", "net.telestream.screenflow10", "net.telestream.wirecast", "com.descript.beachcube",
+                     "com.streamlabs.slobs", "com.elgato.WaveLink", "com.elgato.WaveLink3", "com.ocenaudio",
+                     "com.goodsnooze.MacWhisper", "so.cap.desktop", "tv.tella.Tella"]
         for id in tools {
             #expect(CallApps.isRecorder(id), "\(id)")
             #expect(VoiceForward.callApp([MicUser(bundleID: id, name: id, state: .virtualMic)]) == nil, "\(id)")
         }
-        for id in ["us.zoom.xos", "com.tdesktop.Telegram", "com.google.Chrome.canary", "com.apple.Safari"] {
+        for id in ["us.zoom.xos", "com.tdesktop.Telegram", "com.google.Chrome.canary", "com.apple.Safari", "com.tinyspeck.slackmacgap"] {
             #expect(!CallApps.isRecorder(id), "\(id)")
         }
+        let apple = ["com.apple.QuickTimePlayerX", "com.apple.VoiceMemos", "com.apple.garageband10", "com.apple.logic10", "com.apple.FinalCut"]
+        let users = MicUsers.merge(readers: apple.map { .init(bundleID: $0, inputs: [7]) }, running: Dictionary(uniqueKeysWithValues: apple.map { ($0, $0) }),
+                                   virtualMic: 7, deviceName: { _ in "BlackHole 2ch" }, ownBundleID: "com.example.ownapp")
+        #expect(users.isEmpty)
     }
 
-    @Test func aCallAppOnAnotherMicIsAProblemOnlyWhenNothingHearsTembr() {
-        let teamsOnMac = MicUser(bundleID: "com.microsoft.teams2", name: "Microsoft Teams", state: .otherMic("MacBook Pro Microphone"))
+    @Test func aCallAppOnAnotherMicIsAProblemUnlessAnotherCallAppHearsTembr() {
+        let mac = MicUser.State.otherMic("MacBook Pro Microphone")
+        let teamsOnMac = MicUser(bundleID: "com.microsoft.teams2", name: "Microsoft Teams", state: mac)
+        let zoomOnMac = MicUser(bundleID: "us.zoom.xos", name: "Zoom", state: mac)
+        let chromeOnMac = MicUser(bundleID: "com.google.Chrome", name: "Google Chrome", state: mac)
         let telegram = MicUser(bundleID: "com.tdesktop.Telegram", name: "Telegram", state: .virtualMic)
         let obs = MicUser(bundleID: "com.obsproject.obs-studio", name: "OBS", state: .virtualMic)
-        let notes = MicUser(bundleID: "com.example.notes", name: "Notes Taker", state: .otherMic("MacBook Pro Microphone"))
+        let staleTab = MicUser(bundleID: "com.google.Chrome", name: "Google Chrome", state: .virtualMic)
+        let safari = MicUser(bundleID: "com.apple.Safari", name: "Safari", state: .virtualMic)
+        let transcriber = MicUser(bundleID: "com.example.transcriber", name: "Transcriber", state: .virtualMic)
+        let notes = MicUser(bundleID: "com.example.notes", name: "Notes Taker", state: mac)
         #expect(CallApps.unheard([teamsOnMac]) == teamsOnMac)
         #expect(CallApps.unheard([teamsOnMac, telegram]) == nil)
         #expect(CallApps.unheard([teamsOnMac, obs]) == teamsOnMac)
         #expect(CallApps.unheard([notes]) == nil)
         #expect(CallApps.unheard([MicUser(bundleID: "us.zoom.xos", name: "Zoom", state: .idle)]) == nil)
+        #expect(CallApps.unheard([zoomOnMac, staleTab]) == zoomOnMac)
+        #expect(CallApps.unheard([zoomOnMac, transcriber]) == zoomOnMac)
+        #expect(CallApps.unheard([chromeOnMac, zoomOnMac]) == zoomOnMac)
+        #expect(CallApps.unheard([chromeOnMac, MicUser(bundleID: "us.zoom.xos", name: "Zoom", state: .virtualMic)]) == nil)
+        #expect(CallApps.unheard([chromeOnMac, safari]) == nil)
+        #expect(CallApps.unheard([chromeOnMac, transcriber]) == chromeOnMac)
     }
 
     @Test func forwardingNeedsTheMicrophoneAndNoHandsFree() {

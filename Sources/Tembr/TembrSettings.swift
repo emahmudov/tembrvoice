@@ -610,16 +610,13 @@ struct CallGuideSheet: View {
     let guide: CallGuide
     let close: () -> Void
 
-    private static let browsers: Set<String> = ["com.google.Chrome", "com.apple.Safari", "company.thebrowser.Browser",
-                                                "org.mozilla.firefox", "com.microsoft.edgemac", "com.brave.Browser"]
-
     private var steps: [String] {
         switch guide.bundleID {
         case "us.zoom.xos":
             ["In the meeting, click the arrow next to the microphone button.",
              "Under Select a microphone, click BlackHole 2ch.",
              "If the translation sounds unclear, turn off automatic microphone volume and set background noise suppression to Low in Zoom's audio settings. This also changes how your own voice sounds."]
-        case _ where Self.browsers.contains(guide.bundleID):
+        case _ where CallApps.browsers.contains(guide.bundleID):
             ["In the meeting page, open the audio settings.",
              "Choose BlackHole 2ch as the microphone."]
         default:

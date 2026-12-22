@@ -49,11 +49,28 @@ SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk scripts/test.sh
 
 `RELEASE=1 scripts/build.sh` makes a release build (bundle id `com.tembrvoice.mac`), and `scripts/package.sh` makes the DMG and zip files.
 
+## Signing
+
+Every build is signed with the hardened runtime and `Resources/Tembr.entitlements`, which asks only for the microphone. macOS ties each permission Tembr gets (Microphone, Screen & System Audio Recording, Accessibility, Input Monitoring) to the app's designated requirement, so the signature decides which apps can use them:
+
+- With `SIGN_IDENTITY` (a Developer ID) the requirement names the Team ID, and `scripts/package.sh` also notarizes the files.
+- With a self-signed code-signing identity called `Tembr Local Signing` in the login keychain (or the name in `LOCAL_SIGN_IDENTITY`), the requirement names that certificate: the permissions survive rebuilds, and no other app can take them over.
+- Without either, a release build is signed ad hoc and its requirement is its own code hash, so macOS asks for the permissions again after every update. An ad hoc dev build keeps an identifier-only requirement so its permissions survive rebuilds, which means any app signed with the identifier `com.tembrvoice.mac.dev` can use them too. `LOCAL_SIGN_IDENTITY=-` forces an ad hoc build.
+
+To make the local identity once: open Keychain Access, choose Keychain Access › Certificate Assistant › Create a Certificate…, enter the name `Tembr Local Signing`, choose Identity Type Self Signed Root and Certificate Type Code Signing, tick Let me override defaults and set the validity to 3650 days, and keep the other defaults. Then double-click the new certificate, set Trust › Code Signing to Always Trust, and check that `security find-identity -v -p codesigning` lists it. The first build asks whether codesign may use the key: choose Always Allow. macOS keeps a permission with the requirement it saw when you granted it, so after the first build with the identity run `tccutil reset All com.tembrvoice.mac.dev` once and allow the permissions again.
+
+`scripts/package.sh` checks every app with `codesign --verify --strict --deep`, stops if the hardened runtime, the microphone entitlement or a requirement stronger than the identifier is missing, and runs `spctl --assess`, which rejects the app until it is signed with Developer ID and notarized.
+
 ## Debug tools
 
 A dev build accepts debug commands on the distributed notification `com.tembrvoice.debug` (`com.tembrvoice.debug.<channel>` when started with `TEMBR_DEBUG_CHANNEL=<channel>`). At every launch it writes a new random token to `~/Library/Application Support/Tembr Dev/debug-token` (`debug-token-<channel>`), a file only your macOS user can read, and it ignores every command that is not signed with that token; its replies are sealed with the token too. Build the client with `swiftc -O tools/lsctl.swift -o tools/lsctl`, then run, for example, `tools/lsctl state`; lsctl reads the token itself, so rebuild it whenever `tools/lsctl.swift` changes. The full list of commands is the `switch` in `AppModel.debugCommand`. The log is `~/Library/Logs/Tembr Dev/Tembr.log` (`Tembr-<channel>.log`), readable only by you and moved to `Tembr.old.log` at launch once it is over 5 MB.
 
 A release build listens only when the hidden `debug` default is on (`defaults write com.tembrvoice.mac debug -bool true`; release builds ignore settings given as launch arguments). It needs the token as well (`tools/lsctl --release state`), answers only the commands that read state (`AppModel.releaseDebugCommands`) and keeps the words of the call out of its replies. Its log, `~/Library/Logs/Tembr/Tembr.log`, holds call text only while the hidden `diagnostics` default is on.
+
+## Security notes
+
+- Every build runs with the hardened runtime, so other apps cannot load their code into Tembr through environment variables or libraries. See Signing for how macOS keeps Tembr's permissions.
+- After updating from 0.1.0, run `tccutil reset All com.tembrvoice.mac` once and allow the permissions again: 0.1.0 kept them under a requirement that any app with the same identifier could meet.
 
 ## Licence
 

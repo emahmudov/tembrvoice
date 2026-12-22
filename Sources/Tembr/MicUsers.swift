@@ -26,6 +26,7 @@ enum CallApps {
         "com.techsmith.", "net.telestream.", "com.wulkano.kap", "com.ecamm.EcammLive", "com.descript.", "com.steinberg.",
         "com.avid.", "com.presonus.", "com.image-line.", "com.bitwig.", "com.izotope.", "com.streamlabs.slobs",
         "com.elgato.WaveLink", "com.ocenaudio", "com.goodsnooze.MacWhisper", "so.cap.desktop", "tv.tella.",
+        "com.soniox.", "org.parakeetai.",
     ].map { $0.lowercased() }
 
     static func isRecorder(_ bundleID: String) -> Bool {

@@ -354,13 +354,17 @@ import Testing
                      "com.ableton.live", "com.cockos.reaper", "com.adobe.PremierePro.25", "com.techsmith.camtasia2023",
                      "com.TechSmith.Snagit2024", "net.telestream.screenflow10", "net.telestream.wirecast", "com.descript.beachcube",
                      "com.streamlabs.slobs", "com.elgato.WaveLink", "com.elgato.WaveLink3", "com.ocenaudio",
-                     "com.goodsnooze.MacWhisper", "so.cap.desktop", "tv.tella.Tella"]
+                     "com.goodsnooze.MacWhisper", "so.cap.desktop", "tv.tella.Tella", "com.soniox.sonioxdesktop", "org.parakeetai.ParakeetAI"]
         for id in tools {
             #expect(CallApps.isRecorder(id), "\(id)")
             #expect(VoiceForward.callApp([MicUser(bundleID: id, name: id, state: .virtualMic)]) == nil, "\(id)")
         }
         for id in ["us.zoom.xos", "com.tdesktop.Telegram", "com.google.Chrome.canary", "com.apple.Safari", "com.tinyspeck.slackmacgap"] {
             #expect(!CallApps.isRecorder(id), "\(id)")
+        }
+        #expect(CallApps.known.filter(CallApps.isRecorder).isEmpty)
+        for id in ["com.electron.wispr-flow", "com.gizmolabs.openwhispr", "com.pais.handy"] {
+            #expect(VoiceForward.callApp([MicUser(bundleID: id, name: id, state: .virtualMic)])?.bundleID == id, "\(id)")
         }
         let apple = ["com.apple.QuickTimePlayerX", "com.apple.VoiceMemos", "com.apple.garageband10", "com.apple.logic10", "com.apple.FinalCut"]
         let users = MicUsers.merge(readers: apple.map { .init(bundleID: $0, inputs: [7]) }, running: Dictionary(uniqueKeysWithValues: apple.map { ($0, $0) }),

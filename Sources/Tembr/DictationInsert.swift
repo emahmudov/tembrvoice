@@ -92,7 +92,7 @@ final class TextInserter {
         case typed, pasted, copied(InsertPlan.KeepReason), refused, failed
     }
 
-    static let restoreAfter = 0.45
+    static let restoreAfter = 0.6
     static let checkAfter = 0.06
 
     let focus: FocusSource

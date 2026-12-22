@@ -124,10 +124,17 @@ struct ForwardRetry: Equatable {
     static let steady: TimeInterval = 30
     private(set) var failures = 0
     private(set) var at = Date.distantPast
+    private(set) var devices = ""
 
     static func delay(after failures: Int) -> TimeInterval { failures < 2 ? 0 : min(60, 3 * pow(2, Double(failures - 2))) }
 
     func ready(at now: Date) -> Bool { now >= at }
+
+    mutating func follow(_ devices: String) {
+        guard devices != self.devices else { return }
+        self.devices = devices
+        reset()
+    }
 
     mutating func failed(at now: Date) {
         failures += 1
@@ -550,7 +557,7 @@ final class VoiceForwarder: @unchecked Sendable {
     private(set) var output: OutputDevice?
     private(set) var inputRate = 0.0
     private(set) var startedAt: Date?
-    private var outputSince: Date?
+    private(set) var outputSince: Date?
     private var buffers: [(device: AudioObjectID, frames: UInt32)] = []
     private var watching: (device: AudioObjectID, block: AudioObjectPropertyListenerBlock)?
     private static let watched = [kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyDeviceIsAlive]

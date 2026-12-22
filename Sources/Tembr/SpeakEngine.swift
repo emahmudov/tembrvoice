@@ -316,6 +316,7 @@ final class SpeakEngine {
     var forwardMode = VoiceForward.Mode.auto
     private(set) var forwarding = false
     private var forwardRetry = ForwardRetry()
+    private var outputRetry = ForwardRetry()
     private var forwardRestart: DispatchWorkItem?
     var onForwardChange: (() -> Void)?
     private var playing = 0 {
@@ -366,6 +367,7 @@ final class SpeakEngine {
         let input = wanted ? forwardInput : nil
         let output = wanted ? outputDevice() : nil
         let now = Date()
+        if let input, let output { forwardRetry.follow(input.uid + " > " + output.uid) }
         if forwarding {
             var why = "no longer needed"
             if let input, let output {
@@ -373,8 +375,13 @@ final class SpeakEngine {
                 if forwarder.serves(input: input, output: output) {
                     if forwardRestart != nil { return }
                     if forwarder.outputStalled {
+                        guard outputRetry.ready(at: now) else { return }
+                        outputRetry.failed(at: now)
                         restartForwardOutput("it stopped playing")
                         return
+                    }
+                    if outputRetry.failures > 0, forwarder.outputSince.map({ now.timeIntervalSince($0) >= ForwardRetry.steady }) ?? false {
+                        outputRetry.reset()
                     }
                     let steady = forwarder.startedAt.map { now.timeIntervalSince($0) >= ForwardRetry.steady } ?? false
                     guard let problem = forwarder.problem else {
@@ -391,6 +398,7 @@ final class SpeakEngine {
             debugLog("voice forward: stopped (\(why))")
             forwardRestart?.cancel()
             forwardRestart = nil
+            outputRetry.reset()
             forwarder.stop()
             forwarding = false
             onForwardChange?()

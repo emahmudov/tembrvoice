@@ -647,6 +647,19 @@ import Testing
         #expect(retry.ready(at: t0))
     }
 
+    @Test func anotherMicStartsAtOnceAfterFailures() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 25_000)
+        var retry = ForwardRetry()
+        retry.follow("AirPods > BlackHole")
+        for _ in 0..<5 { retry.failed(at: t0) }
+        #expect(!retry.ready(at: t0 + 1))
+        retry.follow("AirPods > BlackHole")
+        #expect(!retry.ready(at: t0 + 1))
+        retry.follow("MacBook Pro Microphone > BlackHole")
+        #expect(retry.ready(at: t0 + 1))
+        #expect(retry.failures == 0)
+    }
+
     @MainActor @Test func debugCommandsThatOpenTheMicAreForDevBuildsOnly() {
         for command in ["forward", "forwardRecord", "forwardDelay", "forwardTone", "forwardPause", "forwardResume", "handsFreeDump", "voiceMicRun"] {
             #expect(AppModel.micDebugCommands.contains(command), "\(command)")

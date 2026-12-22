@@ -423,7 +423,6 @@ final class SystemFocus: FocusSource {
         if AXUIElementCopyAttributeValue(el, kAXNumberOfCharactersAttribute as CFString, &count) == .success {
             length = (count as? NSNumber)?.intValue
         }
-        if length == nil, let value = string(el, kAXValueAttribute) { length = (value as NSString).length }
         var range: CFTypeRef?
         var selection: NSRange?
         if AXUIElementCopyAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, &range) == .success,
@@ -581,7 +580,7 @@ final class SystemPasteboard: PasteTarget {
     }
 
     func put(_ text: String) -> Int {
-        board.clearContents()
+        _ = board.prepareForNewContents(with: .currentHostOnly)
         board.setString(text, forType: .string)
         board.setData(Data(), forType: Self.own)
         lastWrite = board.changeCount

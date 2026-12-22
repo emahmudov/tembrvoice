@@ -52,6 +52,18 @@ import Testing
         #expect(pb.types?.contains(SystemPasteboard.transient) != true)
     }
 
+    @Test func keptTextReplacesTheClipboard() {
+        let (pb, board) = board()
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setString("old", forType: .string)
+        let before = pb.changeCount
+        let mine = board.put("dictated text")
+        #expect(mine == pb.changeCount && mine > before)
+        #expect(pb.pasteboardItems?.count == 1)
+        #expect(pb.string(forType: .string) == "dictated text")
+    }
+
     @Test func anEmptyClipboardStaysEmpty() throws {
         let (pb, board) = board()
         defer { pb.releaseGlobally() }

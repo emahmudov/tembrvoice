@@ -44,4 +44,62 @@ import Testing
         #expect(log.reduce(0) { $0 + $1.utf8.count } <= DebugReply.maxLogBytes)
         #expect(log.last?.hasPrefix("line 999 ") == true)
     }
+
+    private static let readOnly: Set<String> = [
+        "ping", "state", "micUsers", "shortcuts", "diagReport", "aiState", "dictationState", "endState", "fixState",
+        "forwardState", "hybridState", "importState", "notesState", "overlayState", "recordState", "speakTestState", "vocabState",
+    ]
+
+    private func commandNames() throws -> Set<String> {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/Tembr")
+        let files = try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil).filter { $0.pathExtension == "swift" }
+        let label = "        case \""
+        var names: Set<String> = []
+        for file in files {
+            var inside = false
+            for line in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n") {
+                if line.hasPrefix("    func debugCommand(") || line.hasPrefix("    func dictationDebug(") { inside = true }
+                if line == "    }" { inside = false }
+                guard inside, line.hasPrefix(label), let end = line.range(of: "\":") else { continue }
+                for part in line[line.index(line.startIndex, offsetBy: label.count - 1)..<end.lowerBound].split(separator: ",") {
+                    let name = part.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+                    if !name.isEmpty, name.allSatisfy({ $0.isLetter }) { names.insert(name) }
+                }
+            }
+        }
+        return names
+    }
+
+    @MainActor @Test func releaseBuildsAnswerOnlyCommandsThatReadState() throws {
+        let names = try commandNames()
+        #expect(names.count > 150)
+        #expect(names.contains { $0.hasPrefix("dictat") })
+        #expect(["speakFile", "handsFree", "speakOn", "start", "mic", "roomMic", "voiceCloneFile", "talkDown", "forwardRecord"].allSatisfy(names.contains))
+        #expect(AppModel.releaseDebugCommands == Self.readOnly)
+        #expect(Self.readOnly.isSubset(of: names))
+        for name in names.sorted() {
+            let readOnly = Self.readOnly.contains(name)
+            #expect((AppModel.refusal(name, dev: false) == nil) == readOnly, "\(name)")
+            #expect((AppModel.refusal(name + ":on", dev: false) == nil) == readOnly, "\(name)")
+            #expect(AppModel.refusal(name + ":on", dev: true) == nil, "\(name)")
+        }
+        for command in ["", "dictateFile:/tmp/x.wav", "dictationFuture", "unknownCommand", "State", "Ping"] {
+            #expect(AppModel.refusal(command, dev: false) != nil, "\(command)")
+        }
+    }
+
+    @MainActor @Test func releaseRepliesCarryNoCallText() {
+        #expect(!DebugReply.carriesText(dev: false, debug: true))
+        #expect(!DebugReply.carriesText(dev: true, debug: false))
+        #expect(DebugReply.carriesText(dev: true, debug: true))
+        let line = "LIVE [az→en] Salam => Hello"
+        debugLogCapture = []
+        contentLog(line, dev: false, debug: true)
+        contentLog(line, dev: true, debug: false)
+        #expect(debugLogCapture == [])
+        contentLog(line, dev: true, debug: true)
+        #expect(debugLogCapture == [line])
+        debugLogCapture = nil
+    }
 }

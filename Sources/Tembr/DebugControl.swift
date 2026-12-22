@@ -12,6 +12,8 @@ struct DebugReply {
     static let maxLogLines = 200
     static let maxLogBytes = 48_000
 
+    static func carriesText(dev: Bool = DevBuild.isDev, debug: Bool) -> Bool { dev && debug }
+
     func json() -> String {
         var lines = Array(log.suffix(Self.maxLogLines))
         while lines.reduce(0, { $0 + $1.utf8.count }) > Self.maxLogBytes, !lines.isEmpty { lines.removeFirst() }
@@ -52,7 +54,7 @@ extension AppModel {
     }
 
     func debugSnapshot(_ only: [String]) -> [String: Any] {
-        let content = settings.debug
+        let content = DebugReply.carriesText(debug: settings.debug)
         var all: [String: () -> Any] = [:]
         all["build"] = { [
             "version": DevBuild.version, "dev": DevBuild.isDev, "label": DevBuild.label ?? "",

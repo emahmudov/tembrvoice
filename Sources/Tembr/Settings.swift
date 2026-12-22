@@ -396,8 +396,8 @@ final class AppSettings: ObservableObject {
     }
 }
 
-func debugLog(_ message: String) {
-    if Thread.isMainThread, debugLogCapture != nil { debugLogCapture?.append(message) }
+func debugLog(_ message: String, reply: Bool = true) {
+    if reply, Thread.isMainThread, debugLogCapture != nil { debugLogCapture?.append(message) }
     let line = "\(Date()) \(message)\n"
     let path = DevBuild.logPath
     if let handle = FileHandle(forWritingAtPath: path) {
@@ -409,8 +409,9 @@ func debugLog(_ message: String) {
     }
 }
 
-func contentLog(_ message: @autoclosure () -> String) {
-    if UserDefaults.standard.bool(forKey: "debug") { debugLog(message()) }
+func contentLog(_ message: @autoclosure () -> String, dev: Bool = DevBuild.isDev,
+                debug: Bool = UserDefaults.standard.bool(forKey: "debug")) {
+    if debug { debugLog(message(), reply: DebugReply.carriesText(dev: dev, debug: debug)) }
 }
 
 extension AppSettings: FixSwitches {}

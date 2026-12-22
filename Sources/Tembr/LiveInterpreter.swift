@@ -345,8 +345,13 @@ struct LiveTurn {
     var firstVoice: Date?
     var lastVoice: Date?
     var pressVoice: Date?
+    var heardAt: Date?
 
-    var awaiting: Bool { released != nil && pressVoice == nil }
+    var untranslated: Bool { (heardAt ?? .distantPast) > (lastVoice ?? .distantPast) }
+
+    var awaiting: Bool { released != nil && (pressVoice == nil || untranslated) }
+
+    static func words(_ text: String) -> Bool { text.contains { $0.isLetter || $0.isNumber } }
 
     func done(at now: Date) -> Bool {
         guard let released else { return false }

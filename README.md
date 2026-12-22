@@ -19,7 +19,7 @@ Speak your own language in any call. Tembr is a macOS menu bar app for calls bet
 
 Status: beta (0.1.0). Download the app from the Releases page; the beta is not notarized yet, so macOS asks you to allow it once in System Settings › Privacy & Security.
 
-- Hold the talk key and speak your own language. The other side of the call hears the translation, spoken in a voice like yours. The app sends it into the meeting app through a virtual microphone (BlackHole 2ch), which it can install for you. Pick BlackHole 2ch as the call's microphone once: while you are not holding the key, Tembr passes your own voice through it, so the other side hears you between translations. Settings › Microphones can turn this off.
+- Hold the talk key and speak your own language. The other side of the call hears the translation, spoken in the voice you choose. The app sends it into the meeting app through a virtual microphone (BlackHole 2ch), which it can install for you. Pick BlackHole 2ch as the call's microphone once: while you hold the key, the other side hears the translation instead of your voice, and about a second after the translation ends Tembr passes your own voice through again, so they hear you between translations. Settings › Microphones can turn this off.
 - While the other side talks, the app shows live subtitles in your language. Either Google listens (all 77 languages, with your key) or this Mac does (nothing leaves it, fewer languages). A call's text is kept only if you choose a folder for it or turn on meeting recordings.
 - Dictation, off until you turn it on in the panel or in Settings: hold the dictation key (fn unless you pick another), speak any language, let go, and clean text appears at the cursor in whatever app you are in. Google writes it down with your word list as hints. Text fields in most apps get the words directly; web pages and some apps get them through the clipboard, and Tembr puts your own clipboard back once the app has taken the text, if macOS lets Tembr read the clipboard (otherwise the text stays on the clipboard and Tembr says so). If you switch apps before the text arrives, it is copied instead of typed. It can also write the text in another language, and while you hold the key the call doesn't hear you. Nothing from dictation is saved; only the last one stays in memory for Paste last dictation.
 
@@ -51,7 +51,7 @@ SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk scripts/test.sh
 
 ## Debug tools
 
-A dev build accepts debug commands on the distributed notification `com.tembrvoice.debug`: build the client with `swiftc -O tools/lsctl.swift -o tools/lsctl`, then run, for example, `tools/lsctl state`. The full list of commands is the `switch` in `AppModel.debugCommand`, and the log is `/tmp/tembr-dev-debug.log`.
+A dev build accepts debug commands on the distributed notification `com.tembrvoice.debug`: build the client with `swiftc -O tools/lsctl.swift -o tools/lsctl`, then run, for example, `tools/lsctl state`. The full list of commands is the `switch` in `AppModel.debugCommand`, and the log is `/tmp/tembr-dev-debug.log`. A release build listens only when the hidden `debug` default is on, and even then it answers only the commands that read state (`AppModel.releaseDebugCommands`) and keeps the words of the call out of its replies.
 
 ## Licence
 

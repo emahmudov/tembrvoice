@@ -348,6 +348,19 @@ final class DictationRig {
         rig.dictation.cancelled(byEscape: false)
     }
 
+    @Test func aMicrophoneThatStartsLateButStaysSilentKeepsTheWarning() async {
+        let rig = DictationRig()
+        rig.dictation.keyDown()
+        await rig.settle()
+        rig.now = rig.now.addingTimeInterval(Dictation.silentAfter)
+        rig.dictation.tick()
+        #expect(rig.shown == .silent)
+        rig.mic.speak(0.1, level: 0.0001)
+        rig.dictation.tick()
+        #expect(rig.shown == .silent)
+        rig.dictation.cancelled(byEscape: false)
+    }
+
     @Test func aPressWhileTalkingToTheCallSaysWhy() {
         let rig = DictationRig()
         rig.dictation.talking = { true }

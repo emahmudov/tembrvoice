@@ -414,7 +414,7 @@ final class Dictation: ObservableObject {
     }
 
     private func watchPermissions() {
-        let waiting = settings.enabled && (!AXIsProcessTrusted() || keyNeedsPermission || (clipboardAsked && clipboard != .allowed))
+        let waiting = settings.enabled && (!AXIsProcessTrusted() || keyNeedsPermission || needsRelaunch || (clipboardAsked && clipboard != .allowed))
         guard waiting else {
             poll?.invalidate()
             poll = nil
@@ -430,7 +430,7 @@ final class Dictation: ObservableObject {
                 }
                 self.refresh()
                 let clipboardDone = !self.clipboardAsked || self.clipboard == .allowed
-                if !self.settings.enabled || (self.trusted && !self.keyNeedsPermission && clipboardDone) {
+                if !self.settings.enabled || (self.trusted && !self.keyNeedsPermission && !self.needsRelaunch && clipboardDone) {
                     self.poll?.invalidate()
                     self.poll = nil
                 }
@@ -595,7 +595,7 @@ final class Dictation: ObservableObject {
         guard held >= Self.cueDelay else { return }
         if !cued && heard.count > 0 {
             cued = true
-            if !warnedLong { indicator.show(.listening(listeningNote)) }
+            if !warnedLong && !(warned && level.peak < Self.quietLevel) { indicator.show(.listening(listeningNote)) }
             if settings.sounds { DictationSound.start.play() }
             debugLog(String(format: "dictation: sound flows %.2f s after the press", held))
         } else if !cued && !warned && indicator.state.shown != .starting {

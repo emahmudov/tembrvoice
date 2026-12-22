@@ -100,6 +100,16 @@ struct DictationPill: View {
 
     static let silentText = "No sound from the microphone. Check it in Tembr Settings, Microphones."
 
+    static var capsule: some View {
+        ZStack {
+            Capsule().fill(Color(nsColor: .windowBackgroundColor))
+            Capsule().fill(Color(nsColor: .separatorColor))
+            Capsule().fill(Color(nsColor: .windowBackgroundColor)).padding(1)
+        }
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.22), radius: 10, y: 3)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
@@ -108,9 +118,7 @@ struct DictationPill: View {
                     .font(.system(size: 13))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
-                    .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor)))
-                    .shadow(color: .black.opacity(0.22), radius: 10, y: 3)
+                    .background { Self.capsule }
                     .padding(.bottom, 12)
                     .accessibilityElement(children: .combine)
             }

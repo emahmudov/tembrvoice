@@ -11,8 +11,7 @@ enum VoiceForward {
     enum Mode: String { case auto, on, off }
 
     static func callApp(_ users: [MicUser]) -> MicUser? {
-        let hearing = users.filter(CallApps.hears)
-        return hearing.first { CallApps.known.contains($0.bundleID) } ?? hearing.first
+        users.filter(CallApps.hears).max { CallApps.rank($0.bundleID) < CallApps.rank($1.bundleID) }
     }
 
     static func wanted(callHears: Bool, mode: Mode, handsFree: Bool, micAllowed: Bool) -> Bool {

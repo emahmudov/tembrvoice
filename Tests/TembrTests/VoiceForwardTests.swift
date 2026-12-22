@@ -328,6 +328,10 @@ import Testing
                                       zoomOnBlackHole])?.name == "Zoom")
         #expect(VoiceForward.callApp([MicUser(bundleID: "com.example.notes", name: "Notes Taker", state: .virtualMic),
                                       zoomOnBlackHole])?.name == "Zoom")
+        #expect(VoiceForward.callApp([MicUser(bundleID: "com.google.Chrome", name: "Google Chrome", state: .virtualMic),
+                                      zoomOnBlackHole])?.name == "Zoom")
+        #expect(VoiceForward.callApp([MicUser(bundleID: "com.example.notes", name: "Notes Taker", state: .virtualMic)])?.name
+            == "Notes Taker")
     }
 
     @Test func callAppsOffTheKnownListGetYourVoiceToo() {

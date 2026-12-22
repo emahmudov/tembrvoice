@@ -17,16 +17,19 @@ import Testing
         var out: [Float] = []
         var fills: [Int] = []
         var produced = 0
+        var slipsAtMark: Int?
     }
 
     private func stream(_ ring: ForwardRing, seconds: Double, inChunk: Int = 256, outChunk: Int = 256,
-                        drift: Double = 0, offset: Double = 0.003, stallAt: Double? = nil) -> Run {
+                        drift: Double = 0, offset: Double = 0.003, stallAt: Double? = nil,
+                        stalls: [(at: Double, length: Double)] = [], mark: Double? = nil) -> Run {
         var run = Run()
         let rate = ring.rate
+        let pauses = stalls + (stallAt.map { [(at: $0, length: 0.05)] } ?? [])
         var tIn = 0.0, tOut = offset
         while min(tIn, tOut) < seconds {
             if tIn <= tOut {
-                if let stallAt, tIn >= stallAt, tIn < stallAt + 0.05 {
+                if pauses.contains(where: { tIn >= $0.at && tIn < $0.at + $0.length }) {
                     tIn += Double(inChunk) / (rate * (1 + drift))
                     continue
                 }
@@ -35,6 +38,7 @@ import Testing
                 run.produced += inChunk
                 tIn += Double(inChunk) / (rate * (1 + drift))
             } else {
+                if let mark, run.slipsAtMark == nil, tOut >= mark { run.slipsAtMark = ring.stats.slips }
                 run.fills.append(ring.count)
                 run.out += take(ring, outChunk)
                 tOut += Double(outChunk) / rate
@@ -137,6 +141,76 @@ import Testing
         #expect(s.underruns >= 1)
         #expect(s.target > max(before, 632))
         #expect(run.out.suffix(1000).allSatisfy { $0 != 0 })
+    }
+
+    @Test func theExtraDelayOfAStallGoesAwayAfterACalmSpell() {
+        let ring = ForwardRing(rate: 48_000)
+        _ = stream(ring, seconds: 3, stallAt: 1)
+        let raised = ring.stats.target
+        #expect(raised > 632)
+        _ = stream(ring, seconds: 25)
+        #expect(ring.stats.target == 632)
+        #expect(ring.stats.underruns == 1)
+    }
+
+    @Test func manyShortStallsDoNotPileUpDelay() {
+        let ring = ForwardRing(rate: 8_000)
+        let steady = 43 + 43 + 8 + 12
+        var stalls: [(at: Double, length: Double)] = []
+        for i in 0..<30 { stalls.append((at: Double(i) * 20 + 5, length: 0.005 + Double(i % 6) * 0.005)) }
+        let run = stream(ring, seconds: 600, inChunk: 43, outChunk: 43, stalls: stalls)
+        #expect(ring.stats.underruns > 0)
+        #expect(Double(ring.stats.target) / 8_000 < 0.025)
+        #expect(Double(run.fills.suffix(2000).max()!) / 8_000 < 0.025)
+        _ = stream(ring, seconds: 120, inChunk: 43, outChunk: 43)
+        #expect(ring.stats.target == steady)
+    }
+
+    @Test func largeMicChunksPlayWithoutGaps() throws {
+        for (rate, write, read) in [(16_000.0, 1024, 85), (16_000.0, 2048, 85), (24_000.0, 2048, 128), (48_000.0, 4096, 256)] {
+            let ring = ForwardRing(rate: rate)
+            let run = stream(ring, seconds: 20, inChunk: write, outChunk: read)
+            let s = ring.stats
+            let start = try #require(run.out.firstIndex { $0 != 0 })
+            #expect(run.out[start...].allSatisfy { $0 != 0 }, "\(write) frames at \(rate) Hz")
+            #expect(s.underruns == 0, "\(write) frames at \(rate) Hz")
+            #expect(s.resyncs == 0, "\(write) frames at \(rate) Hz")
+            let late = run.fills.suffix(1000)
+            #expect(Double(late.reduce(0, +)) / Double(late.count) < Double(write + read), "\(write) frames at \(rate) Hz")
+        }
+    }
+
+    @Test func unevenChunksDoNotSlipWithoutDrift() {
+        for (rate, write, read) in [(16_000.0, 256, 85), (16_000.0, 1024, 85), (44_100.0, 470, 235), (48_000.0, 512, 128)] {
+            let ring = ForwardRing(rate: rate)
+            _ = stream(ring, seconds: 65, inChunk: write, outChunk: read)
+            let s = ring.stats
+            #expect(s.slips < 65, "\(write)/\(read) at \(rate) Hz: \(s.slips) slips")
+            #expect(s.underruns == 0, "\(write)/\(read) at \(rate) Hz")
+        }
+    }
+
+    @Test func unevenChunksStillFollowClockDrift() {
+        for drift in [0.0005, -0.0005] {
+            let ring = ForwardRing(rate: 16_000)
+            let run = stream(ring, seconds: 180, inChunk: 256, outChunk: 85, drift: drift, mark: 120)
+            let s = ring.stats
+            let slips = s.slips - (run.slipsAtMark ?? 0)
+            #expect(s.underruns == 0, "drift \(drift)")
+            #expect(s.resyncs == 0, "drift \(drift)")
+            #expect(abs(Double(slips) / 60 - 8) < 1, "drift \(drift): \(slips) slips")
+            #expect(Double(run.fills.max()!) / 16_000 < 0.04, "drift \(drift)")
+        }
+    }
+
+    @Test func aGateClosedFromTheStartLetsNothingThrough() {
+        let ring = ForwardRing(rate: 48_000, open: false)
+        let run = stream(ring, seconds: 1)
+        #expect(run.out.allSatisfy { $0 == 0 })
+        #expect(ring.gain == 0)
+        ring.open = true
+        let more = stream(ring, seconds: 1)
+        #expect(more.out.suffix(1000).allSatisfy { $0 != 0 })
     }
 
     @Test func aRestartedOutputStartsAfreshWithoutExtraDelay() {

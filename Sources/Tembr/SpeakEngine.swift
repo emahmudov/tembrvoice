@@ -356,7 +356,7 @@ final class SpeakEngine {
         forwarder.onBroken = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.restartForwardOutput("its device changed") } }
         }
-        if forwarder.start(input: input, output: output) {
+        if forwarder.start(input: input, output: output, open: forwardOpen) {
             forwarding = true
             forwardRetryAt = .distantPast
             gateForward()

@@ -260,6 +260,7 @@ final class AppModel: ObservableObject {
         translator.onHealth = { [weak self] in self?.translationHealth = $0 }
         translator.proxyHint = { await ProxyProbe.hint() }
 
+        ling.enabled = DevBuild.isDev
         ling.config = { [weak self] in self?.settings.aiConfig ?? AIConfig(provider: .ling, base: AIProvider.ling.base, textModel: "Ling-3.1-flash") }
         translator.googleOff = true
         earsSetting = settings.$subtitlesBy.sink { [translator] in translator.onlyOnMac = $0 == .mac }

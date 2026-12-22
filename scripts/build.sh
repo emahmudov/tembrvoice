@@ -34,6 +34,9 @@ if [[ "${RELEASE:-}" != 1 ]]; then
     -c "Add :DevBuildStamp string $STAMP" "$PLIST"
   sed -i '' -E 's/^(CFBundle(Display)?Name = ")([^"]*)";/\1\3 Dev";/' \
     "$APP"/Contents/Resources/*.lproj/InfoPlist.strings
+else
+  /usr/libexec/PlistBuddy -c "Delete :NSLocalNetworkUsageDescription" "$PLIST"
+  sed -i '' '/^NSLocalNetworkUsageDescription = /d' "$APP"/Contents/Resources/*.lproj/InfoPlist.strings
 fi
 if [[ -n "${BUILD_NUMBER:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"

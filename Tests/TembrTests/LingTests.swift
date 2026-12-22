@@ -204,6 +204,19 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         #expect(ling.rateLimitedAt == nil)
     }
 
+    @Test func theOldServicesStayOffWhenDisabled() async {
+        LingStub.reset(200, "")
+        let ling = client()
+        AIKey.save("sk-notes-0000000000", LingClient.notesKeyName)
+        #expect(ling.hasKey)
+        ling.enabled = false
+        #expect(!ling.hasKey && !ling.usable && ling.key == nil && ling.notesKey == nil)
+        await ling.setKey("sk-other-0000000000")
+        #expect(AIKey.read() == "sk-test-0000000000")
+        await ling.check()
+        #expect(LingStub.seen.isEmpty)
+    }
+
     // MARK: Key file
 
     @Test func keyFileIsOnlyForThisUser() throws {

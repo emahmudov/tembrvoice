@@ -1827,14 +1827,22 @@ final class AppModel: ObservableObject {
 
     func installDebugControl() {
         guard settings.debug || DevBuild.isDev else { return }
+        let file = DebugToken.file()
+        guard let key = DebugToken.create(at: file) else {
+            debugLog("debug control off: could not write the token to \(file.path)")
+            return
+        }
+        DebugRun.key = key
         DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(DevBuild.debugChannel), object: nil, queue: .main
         ) { [weak self] note in
-            let cmd = note.object as? String ?? ""
-            let id = note.userInfo?["id"] as? String
-            MainActor.assumeIsolated { self?.runDebugCommand(cmd, id: id) }
+            let command = DebugAuth.command(from: note, key: key)
+            MainActor.assumeIsolated {
+                guard let command else { DebugRun.ignore(); return }
+                self?.runDebugCommand(command.text, id: command.id)
+            }
         }
-        debugLog("debug control ready")
+        debugLog("debug control ready, token in \(file.path)")
         MainThreadWatchdog.shared.start()
     }
 

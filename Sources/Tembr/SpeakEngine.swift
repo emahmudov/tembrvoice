@@ -1092,6 +1092,10 @@ final class SpeakEngine {
         switch event {
         case .heard(let text):
             turn?.heard += text
+            if turn != nil, LiveTurn.words(text) {
+                turn?.heardAt = Date()
+                gateForward()
+            }
             showTurn()
         case .said(let text):
             turn?.said += text

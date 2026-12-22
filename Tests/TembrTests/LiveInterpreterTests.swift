@@ -128,4 +128,26 @@ import Testing
         #expect(!turn.done(at: start + 9.9))
         #expect(turn.done(at: start + 10))
     }
+
+    @Test func wordsHeardAfterTheLastTranslatedVoiceKeepTheTurnWaiting() {
+        let start = Date()
+        var turn = LiveTurn(from: "az", to: "en", started: start)
+        turn.pressVoice = start + 1
+        turn.lastVoice = start + 2
+        turn.heardAt = start + 1.5
+        #expect(!turn.untranslated)
+        turn.heardAt = start + 3
+        #expect(turn.untranslated)
+        #expect(!turn.awaiting)
+        turn.released = start + 4
+        #expect(turn.awaiting)
+        #expect(!turn.done(at: start + 5.9))
+        #expect(turn.done(at: start + 6))
+        turn.lastVoice = start + 5
+        #expect(!turn.awaiting)
+        #expect(LiveTurn.words("Bir sual da var."))
+        #expect(LiveTurn.words("3"))
+        #expect(!LiveTurn.words(" ."))
+        #expect(!LiveTurn.words(""))
+    }
 }

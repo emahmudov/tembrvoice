@@ -430,13 +430,15 @@ import Testing
         var done: Date?
         var through: [Date] = []
         var leads: [TimeInterval] = []
+        var opened: [Date] = []
     }
 
-    private func play(_ chunks: String, firstAt: Double, release: Double, at t0: Date) -> Played {
+    private func play(_ chunks: String, firstAt: Double, release: Double, heard: [Double] = [], at t0: Date) -> Played {
         var played = Played()
         var turn: LiveTurn? = LiveTurn(from: "az", to: "en", started: t0)
         var queue = VoiceQueue()
         var next = 0
+        var words = heard.map { t0 + $0 }
         let arrivals = Array(chunks).enumerated().map { (at: t0 + firstAt + Double($0.offset) * 0.25, loud: $0.element == "L") }
         func hold(at now: Date) -> ForwardHold {
             let listening = now < t0 + release + 0.25
@@ -447,7 +449,13 @@ import Testing
         while step < 4_000 {
             let now = t0 + Double(step) * 0.01
             step += 1
-            while turn != nil, next < arrivals.count, arrivals[next].at <= now {
+            while turn != nil {
+                let due = next < arrivals.count && arrivals[next].at <= now ? arrivals[next].at : nil
+                if let word = words.first, word <= now, word <= due ?? word {
+                    turn?.heardAt = words.removeFirst()
+                    continue
+                }
+                guard due != nil else { break }
                 let chunk = arrivals[next]
                 next += 1
                 if queue.empty(at: chunk.at) {
@@ -471,6 +479,7 @@ import Testing
                 played.done = now
             }
             let open = !hold(at: now).holds(at: now)
+            if open, played.back == nil { played.opened.append(now) }
             if open, played.back == nil { played.back = now } else if !open { played.back = nil }
             if played.done != nil, open { break }
         }
@@ -481,10 +490,11 @@ import Testing
     @Test func yourVoiceComesBackASecondAfterTheTranslationNotOnTheTurnTimer() throws {
         let t0 = Date(timeIntervalSinceReferenceDate: 30_000)
         let chunks = String(repeating: ".", count: 8) + String(repeating: "L", count: 22) + String(repeating: ".", count: 12)
-        let played = play(chunks, firstAt: 1.9, release: 6, at: t0)
+        let played = play(chunks, firstAt: 1.9, release: 6, heard: [0.6, 1.4, 2.5, 3.6, 4.8, 5.9], at: t0)
         let back = try #require(played.back)
         let done = try #require(played.done)
         #expect(played.through.isEmpty)
+        #expect(played.opened.count == 1)
         #expect(abs(back.timeIntervalSince(played.voiceEnd) - ForwardHold.pause) < 0.02)
         #expect(back < done)
         #expect(played.leads.count == 1 && played.leads.allSatisfy { $0 >= VoiceQueue.lead - 0.001 })
@@ -512,6 +522,30 @@ import Testing
         queue.add(0.25, loud: false)
         #expect(abs(queue.padding(at: t0 + 0.5) - 0.25) < 1e-9)
         #expect(queue.padding(at: t0) == 0)
+    }
+
+    @Test func onePartMoreAfterAPauseKeepsTheRoomOutUntilItsTranslation() throws {
+        let t0 = Date(timeIntervalSinceReferenceDate: 55_000)
+        for quiet in [12, 15, 18] {
+            let chunks = "LLLL" + String(repeating: ".", count: quiet) + "LLLLLL" + String(repeating: ".", count: 12)
+            let played = play(chunks, firstAt: 1.9, release: 5.5, heard: [0.6, 0.9, 4.4, 4.9, 5.3], at: t0)
+            #expect(played.through.isEmpty, "\(quiet) quiet chunks")
+            #expect(played.opened.count == 1, "\(quiet) quiet chunks")
+            let back = try #require(played.back)
+            #expect(abs(back.timeIntervalSince(played.voiceEnd) - ForwardHold.pause) < 0.02, "\(quiet) quiet chunks")
+            let before = play(chunks, firstAt: 1.9, release: 5.5, at: t0)
+            #expect(before.through.count == 1 && before.opened.count == 2, "\(quiet) quiet chunks")
+        }
+    }
+
+    @Test func wordsThatAreNeverTranslatedHoldTheRoomOnlyUntilTheTurnEnds() throws {
+        let t0 = Date(timeIntervalSinceReferenceDate: 57_000)
+        let played = play("LLLL" + String(repeating: ".", count: 30), firstAt: 1.9, release: 5.5, heard: [0.6, 0.9, 4.4, 4.9], at: t0)
+        let back = try #require(played.back)
+        let done = try #require(played.done)
+        #expect(played.opened.count == 1)
+        #expect(abs(back.timeIntervalSince(done)) < 0.001)
+        #expect(abs(done.timeIntervalSince(t0 + 5.5) - LiveTurn.quiet) < 0.1)
     }
 
     @Test func aRestartedOutputMovesWhatIsStillQueued() {

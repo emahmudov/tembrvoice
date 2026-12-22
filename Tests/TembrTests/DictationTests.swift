@@ -241,7 +241,7 @@ import Testing
         #expect(InsertPlanner.plan(f, trusted: true) == .refuse)
         var g = field()
         g.secureInput = true
-        #expect(InsertPlanner.plan(g, trusted: true) == .refuse)
+        #expect(InsertPlanner.plan(g, trusted: true) == .keepReady(.secureInput))
         #expect(InsertPlanner.plan(FocusSnapshot(app: "com.tembrvoice.mac", ownApp: true, ownField: .secure), trusted: true) == .refuse)
     }
 
@@ -270,9 +270,10 @@ import Testing
 }
 
 @MainActor
-private final class FakeFocus: FocusSource {
+final class FocusFake: FocusSource {
     var trusted = true
     var focused: FocusSnapshot?
+    var released: FocusTarget?
     var accepts = true
     var applies = true
     var typed: [String] = []
@@ -281,11 +282,14 @@ private final class FakeFocus: FocusSource {
 
     init(_ focused: FocusSnapshot?) {
         self.focused = focused
+        released = focused?.target
         length = focused?.length
         selection = focused?.selection
     }
 
     func snapshot() -> FocusSnapshot? { focused }
+
+    func target() -> FocusTarget? { released }
 
     func setSelectedText(_ text: String) -> Bool {
         guard accepts else { return false }
@@ -301,24 +305,40 @@ private final class FakeFocus: FocusSource {
 }
 
 @MainActor
-private final class FakeBoard: PasteTarget {
-    var items: [[String: Data]] = [["public.utf8-plain-text": Data("the user's own copy".utf8)]]
+final class BoardFake: PasteTarget {
+    static let plain = "public.utf8-plain-text"
+    var items: [[String: Data]]? = [[BoardFake.plain: Data("the user's own copy".utf8)]]
     var changeCount = 1
-    var transient = false
+    var reading = ClipboardRead.allowed
+    var offered = false
+    var saves = 0
     var pastes = 0
     var canPaste = true
+    private var reader: (@MainActor () -> Void)?
 
-    func save() -> [[String: Data]] { items }
+    func save() -> [[String: Data]]? {
+        saves += 1
+        return items
+    }
 
-    func put(_ text: String, transient: Bool) -> Int {
-        items = [["public.utf8-plain-text": Data(text.utf8)]]
-        self.transient = transient
+    func put(_ text: String) -> Int {
+        items = [[Self.plain: Data(text.utf8)]]
+        offered = false
+        changeCount += 1
+        return changeCount
+    }
+
+    func offer(_ text: String, onRead: @escaping @MainActor () -> Void) -> Int {
+        items = [[Self.plain: Data(text.utf8), PasteClock.concealed: Data()]]
+        offered = true
+        reader = onRead
         changeCount += 1
         return changeCount
     }
 
     func restore(_ saved: [[String: Data]]) {
         items = saved
+        offered = false
         changeCount += 1
     }
 
@@ -328,94 +348,308 @@ private final class FakeBoard: PasteTarget {
         return true
     }
 
-    var text: String { String(decoding: items.first?["public.utf8-plain-text"] ?? Data(), as: UTF8.self) }
+    func appReads() {
+        let read = reader
+        reader = nil
+        read?()
+    }
+
+    var text: String { String(decoding: items?.first?[Self.plain] ?? Data(), as: UTF8.self) }
+}
+
+@MainActor
+final class LaterFake {
+    private(set) var now = 0.0
+    private var pending: [(due: Double, work: @MainActor () -> Void)] = []
+
+    func attach(_ inserter: TextInserter) {
+        let start = Date(timeIntervalSince1970: 1_798_000_000)
+        inserter.later = { [unowned self] delay, work in self.pending.append((self.now + delay, work)) }
+        inserter.clock = { [unowned self] in start.addingTimeInterval(self.now) }
+    }
+
+    func advance(_ seconds: Double) {
+        let end = now + seconds
+        while let i = pending.indices.filter({ pending[$0].due <= end + 1e-9 }).min(by: { pending[$0].due < pending[$1].due }) {
+            let next = pending.remove(at: i)
+            now = max(now, next.due)
+            next.work()
+        }
+        now = end
+    }
+
+    var waiting: Int { pending.count }
 }
 
 @MainActor
 @Suite struct DictationInsertTests {
-    private func field() -> FocusSnapshot {
-        FocusSnapshot(app: "com.apple.Notes", role: "AXTextArea", canSetSelectedText: true, length: 5,
-                      selection: NSRange(location: 5, length: 0), before: "o")
+    private func field(app: String = "com.apple.Notes", pid: pid_t = 501) -> FocusSnapshot {
+        FocusSnapshot(app: app, role: "AXTextArea", canSetSelectedText: true, length: 5,
+                      selection: NSRange(location: 5, length: 0), before: "o", pid: pid)
     }
 
-    private func run(_ inserter: TextInserter, _ text: String) -> TextInserter.Outcome? {
+    private func webField() -> FocusSnapshot {
+        FocusSnapshot(app: "com.google.Chrome", role: "AXTextArea", canSetSelectedText: true, length: 5,
+                      selection: NSRange(location: 5, length: 0), before: "o", inWeb: true, pid: 502)
+    }
+
+    private func pasteOnly() -> FocusSnapshot {
+        var f = field()
+        f.canSetSelectedText = false
+        return f
+    }
+
+    private func run(_ inserter: TextInserter, _ text: String, expecting: FocusTarget? = nil) -> TextInserter.Outcome? {
         var outcome: TextInserter.Outcome?
         inserter.later = { _, work in work() }
-        inserter.insert(text) { outcome = $0 }
+        inserter.insert(text, expecting: expecting) { outcome = $0 }
         return outcome
     }
 
+    private func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
+
     @Test func accessibilityTypesWithASpaceAfterAWord() {
-        let focus = FakeFocus(field())
-        let board = FakeBoard()
+        let focus = FocusFake(field())
+        let board = BoardFake()
         #expect(run(TextInserter(focus: focus, board: board), "Ciao a tutti.") == .typed)
         #expect(focus.typed == [" Ciao a tutti."])
-        #expect(board.pastes == 0)
+        #expect(board.pastes == 0 && board.saves == 0)
         #expect(board.text == "the user's own copy")
     }
 
     @Test func whenTheAppIgnoresTheTextItIsPastedAndTheCopyComesBack() {
-        let focus = FakeFocus(field())
+        let focus = FocusFake(field())
         focus.applies = false
-        let board = FakeBoard()
+        let board = BoardFake()
         let inserter = TextInserter(focus: focus, board: board)
-        var restore: (() -> Void)?
-        inserter.later = { delay, work in if delay == TextInserter.restoreAfter { restore = work } else { work() } }
+        let later = LaterFake()
+        later.attach(inserter)
         var outcome: TextInserter.Outcome?
         inserter.insert("Merci beaucoup.") { outcome = $0 }
-        #expect(outcome == .pasted)
-        #expect(board.pastes == 1)
+        later.advance(TextInserter.checkAfter)
+        #expect(outcome == nil)
+        #expect(board.pastes == 1 && board.offered)
         #expect(board.text == " Merci beaucoup.")
-        #expect(board.transient)
-        restore?()
+        board.appReads()
+        #expect(outcome == .pasted(kept: false))
+        later.advance(PasteClock.soonest - 0.01)
+        #expect(board.text == " Merci beaucoup.")
+        later.advance(0.02)
         #expect(board.text == "the user's own copy")
     }
 
-    @Test func aRefusedAccessibilityCallFallsBackToPaste() {
-        let focus = FakeFocus(field())
-        focus.accepts = false
-        let board = FakeBoard()
-        #expect(run(TextInserter(focus: focus, board: board), "Danke.") == .pasted)
-        #expect(board.pastes == 1)
+    @Test func theClipboardComesBackOnlyAfterTheAppHasTakenTheText() {
+        #expect(near(PasteClock.restoreDelay(readAfter: 0.05, slow: false), 0.55))
+        #expect(near(PasteClock.restoreDelay(readAfter: 0.05, slow: true), 1.45))
+        #expect(near(PasteClock.restoreDelay(readAfter: 2.0, slow: false), PasteClock.settle))
+        #expect(near(PasteClock.restoreDelay(readAfter: 2.0, slow: true), PasteClock.settle))
+        #expect(PasteClock.limit(slow: false) == 3 && PasteClock.limit(slow: true) == 5)
+
+        let board = BoardFake()
+        let inserter = TextInserter(focus: FocusFake(webField()), board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        var outcome: TextInserter.Outcome?
+        inserter.insert("Hallo zusammen.") { outcome = $0 }
+        later.advance(2.4)
+        #expect(outcome == nil)
+        #expect(board.text == " Hallo zusammen.")
+        board.appReads()
+        #expect(outcome == .pasted(kept: false))
+        later.advance(PasteClock.settle - 0.01)
+        #expect(board.text == " Hallo zusammen.")
+        later.advance(0.02)
         #expect(board.text == "the user's own copy")
+        later.advance(5)
+        #expect(outcome == .pasted(kept: false))
+        #expect(board.text == "the user's own copy")
+    }
+
+    @Test func aBrowserThatTakesTheTextAtOnceStillGetsItsTime() {
+        let board = BoardFake()
+        let inserter = TextInserter(focus: FocusFake(webField()), board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        inserter.insert("Hallo.") { _ in }
+        later.advance(0.05)
+        board.appReads()
+        later.advance(PasteClock.soonestSlow - 0.06)
+        #expect(board.text == " Hallo.")
+        later.advance(0.02)
+        #expect(board.text == "the user's own copy")
+    }
+
+    @Test func whenNoAppTakesThePasteTheTextStaysCopied() {
+        let board = BoardFake()
+        let inserter = TextInserter(focus: FocusFake(pasteOnly()), board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        var outcome: TextInserter.Outcome?
+        inserter.insert("Gracias.") { outcome = $0 }
+        later.advance(PasteClock.limit - 0.01)
+        #expect(outcome == nil)
+        later.advance(0.02)
+        #expect(outcome == .copied(.notTaken))
+        #expect(board.text == " Gracias.")
+        #expect(!board.offered)
+        board.appReads()
+        #expect(outcome == .copied(.notTaken))
+        #expect(later.waiting == 0)
     }
 
     @Test func aNewCopyByTheUserIsNotOverwritten() {
-        var f = field()
-        f.canSetSelectedText = false
-        let board = FakeBoard()
-        let inserter = TextInserter(focus: FakeFocus(f), board: board)
-        var restore: (() -> Void)?
-        inserter.later = { _, work in restore = work }
+        let board = BoardFake()
+        let inserter = TextInserter(focus: FocusFake(pasteOnly()), board: board)
+        let later = LaterFake()
+        later.attach(inserter)
         inserter.insert("Gracias.") { _ in }
-        _ = board.put("copied by the user meanwhile", transient: false)
-        restore?()
+        board.appReads()
+        _ = board.put("copied by the user meanwhile")
+        later.advance(5)
         #expect(board.text == "copied by the user meanwhile")
+    }
+
+    @Test func aSecondPasteBeforeTheClipboardCameBackKeepsTheUsersCopy() {
+        let board = BoardFake()
+        let inserter = TextInserter(focus: FocusFake(pasteOnly()), board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        inserter.insert("One.") { _ in }
+        board.appReads()
+        later.advance(0.1)
+        inserter.insert("Two.") { _ in }
+        #expect(board.saves == 1)
+        #expect(board.text == " Two.")
+        board.appReads()
+        later.advance(5)
+        #expect(board.text == "the user's own copy")
+    }
+
+    @Test func withoutLeaveToReadTheClipboardNothingIsReadAndTheTextStays() {
+        for reading in [ClipboardRead.wouldAsk, .denied] {
+            let board = BoardFake()
+            board.reading = reading
+            let inserter = TextInserter(focus: FocusFake(pasteOnly()), board: board)
+            let later = LaterFake()
+            later.attach(inserter)
+            var outcome: TextInserter.Outcome?
+            inserter.insert("Obrigado.") { outcome = $0 }
+            #expect(board.saves == 0)
+            board.appReads()
+            #expect(outcome == .pasted(kept: true))
+            later.advance(10)
+            #expect(board.text == " Obrigado.")
+            #expect(board.saves == 0)
+        }
+    }
+
+    @Test func aPasswordOnTheClipboardIsNotPutBack() {
+        let board = BoardFake()
+        board.items = [[BoardFake.plain: Data("hunter2".utf8), PasteClock.concealed: Data()]]
+        let inserter = TextInserter(focus: FocusFake(pasteOnly()), board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        var outcome: TextInserter.Outcome?
+        inserter.insert("Thanks.") { outcome = $0 }
+        board.appReads()
+        later.advance(5)
+        #expect(outcome == .pasted(kept: true))
+        #expect(board.text == " Thanks.")
+    }
+
+    @Test func aClipboardTooBigToKeepIsLeftAlone() {
+        let board = BoardFake()
+        board.items = nil
+        let inserter = TextInserter(focus: FocusFake(pasteOnly()), board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        var outcome: TextInserter.Outcome?
+        inserter.insert("Thanks.") { outcome = $0 }
+        board.appReads()
+        later.advance(5)
+        #expect(outcome == .pasted(kept: true))
+        #expect(board.text == " Thanks.")
+    }
+
+    @Test func whetherTembrMayReadTheClipboard() {
+        #expect(ClipboardRead.decide(behavior: nil, major: 14, freeHere: false) == .allowed)
+        #expect(ClipboardRead.decide(behavior: 0, major: 15, freeHere: false) == .allowed)
+        #expect(ClipboardRead.decide(behavior: 0, major: 27, freeHere: false) == .wouldAsk)
+        #expect(ClipboardRead.decide(behavior: 0, major: 27, freeHere: true) == .allowed)
+        #expect(ClipboardRead.decide(behavior: 1, major: 27, freeHere: true) == .wouldAsk)
+        #expect(ClipboardRead.decide(behavior: 2, major: 27, freeHere: false) == .allowed)
+        #expect(ClipboardRead.decide(behavior: 3, major: 27, freeHere: true) == .denied)
+    }
+
+    @Test func theTextGoesNowhereIfYouMovedToAnotherAppOrField() {
+        let here = field(pid: 501)
+        let elsewhere = field(app: "com.apple.Terminal", pid: 777)
+        let board = BoardFake()
+        let focus = FocusFake(elsewhere)
+        #expect(run(TextInserter(focus: focus, board: board), "Ship it.", expecting: here.target) == .copied(.moved))
+        #expect(focus.typed.isEmpty && board.pastes == 0)
+        #expect(board.text == "Ship it.")
+
+        let one = FocusElement(raw: AXUIElementCreateApplication(501))
+        let two = FocusElement(raw: AXUIElementCreateApplication(502))
+        var a = field(pid: 501)
+        a.element = one
+        var b = field(pid: 501)
+        b.element = two
+        #expect(InsertPlanner.plan(b, trusted: true, expected: a.target) == .keepReady(.moved))
+        #expect(InsertPlanner.plan(a, trusted: true, expected: a.target) == .accessibility)
+        #expect(InsertPlanner.plan(a, trusted: true, expected: FocusTarget(pid: 501)) == .accessibility)
+        #expect(InsertPlanner.plan(a, trusted: true, expected: nil) == .accessibility)
+        #expect(FocusTarget(pid: 501, element: FocusElement(raw: AXUIElementCreateApplication(501))) == a.target)
+    }
+
+    @Test func aRefusedAccessibilityCallFallsBackToPaste() {
+        let focus = FocusFake(field())
+        focus.accepts = false
+        let board = BoardFake()
+        let inserter = TextInserter(focus: focus, board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        var outcome: TextInserter.Outcome?
+        inserter.insert("Danke.") { outcome = $0 }
+        board.appReads()
+        #expect(outcome == .pasted(kept: false))
+        #expect(board.pastes == 1)
     }
 
     @Test func passwordFieldsGetNothingAndThePasteboardStaysAsItWas() {
         var f = field()
         f.subrole = "AXSecureTextField"
-        let focus = FakeFocus(f)
-        let board = FakeBoard()
+        let focus = FocusFake(f)
+        let board = BoardFake()
         #expect(run(TextInserter(focus: focus, board: board), "hunter2") == .refused)
         #expect(focus.typed.isEmpty)
         #expect(board.pastes == 0)
         #expect(board.text == "the user's own copy")
     }
 
+    @Test func secureTypingElsewhereCopiesTheText() {
+        var f = field()
+        f.secureInput = true
+        let focus = FocusFake(f)
+        let board = BoardFake()
+        #expect(run(TextInserter(focus: focus, board: board), "See you at 5.") == .copied(.secureInput))
+        #expect(focus.typed.isEmpty && board.pastes == 0)
+        #expect(board.text == "See you at 5.")
+    }
+
     @Test func withNothingFocusedTheTextIsCopiedAndStays() {
-        let board = FakeBoard()
-        #expect(run(TextInserter(focus: FakeFocus(nil), board: board), "Спасибо.") == .copied(.nothingFocused))
+        let board = BoardFake()
+        #expect(run(TextInserter(focus: FocusFake(nil), board: board), "Спасибо.") == .copied(.nothingFocused))
         #expect(board.text == "Спасибо.")
-        #expect(!board.transient)
+        #expect(!board.offered)
         #expect(board.pastes == 0)
     }
 
     @Test func withoutPermissionTheTextIsCopied() {
-        let focus = FakeFocus(field())
+        let focus = FocusFake(field())
         focus.trusted = false
-        let board = FakeBoard()
+        let board = BoardFake()
         #expect(run(TextInserter(focus: focus, board: board), "Teşekkürler.") == .copied(.noPermission))
         #expect(board.text == "Teşekkürler.")
         #expect(focus.typed.isEmpty)
@@ -424,14 +658,28 @@ private final class FakeBoard: PasteTarget {
     @Test func whenPastingIsBlockedTheTextStaysCopied() {
         var f = field()
         f.canSetSelectedText = false
-        let board = FakeBoard()
+        let board = BoardFake()
         board.canPaste = false
-        #expect(run(TextInserter(focus: FakeFocus(f), board: board), "Obrigado.") == .copied(.noPermission))
+        #expect(run(TextInserter(focus: FocusFake(f), board: board), "Obrigado.") == .copied(.noPermission))
         #expect(board.text == " Obrigado.")
+        #expect(!board.offered)
+    }
+
+    @Test func browsersAndElectronAppsGetMoreTime() {
+        #expect(webField().slowPaste)
+        #expect(FocusSnapshot(app: "com.apple.Safari").slowPaste)
+        var electron = field(app: "com.tinyspeck.slackmacgap")
+        #expect(!electron.slowPaste)
+        electron.electron = true
+        #expect(electron.slowPaste)
+        #expect(!field().slowPaste)
     }
 
     @Test func messagesForCopiedTextSayWhatToDo() {
-        #expect(Dictation.copiedMessage(.nothingFocused).contains("⌘V"))
+        for reason in [InsertPlan.KeepReason.noPermission, .nothingFocused, .notText, .moved, .secureInput, .notTaken, .heldTooLong] {
+            #expect(Dictation.copiedMessage(reason).contains("⌘V"))
+            #expect(Dictation.copiedMessage(reason).count <= 120)
+        }
         #expect(Dictation.copiedMessage(.noPermission).contains(PermissionPane.accessibility))
     }
 
@@ -439,6 +687,7 @@ private final class FakeBoard: PasteTarget {
         let names = SystemPasteboard.markers.map(\.rawValue)
         #expect(names.contains("org.nspasteboard.TransientType"))
         #expect(names.contains("org.nspasteboard.ConcealedType"))
+        #expect(SystemPasteboard.concealed.rawValue == PasteClock.concealed)
     }
 }
 
@@ -493,7 +742,7 @@ private final class FakeBoard: PasteTarget {
 
 @MainActor
 @Suite struct DictationSettingsTests {
-    private func defaults() -> UserDefaults {
+    func defaults() -> UserDefaults {
         let name = "dictation-tests-\(UUID().uuidString)"
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
@@ -530,6 +779,24 @@ private final class FakeBoard: PasteTarget {
     }
 }
 
+extension DictationSettingsTests {
+    @Test func iSpeakFollowsTheTalkLanguageUntilAChoiceIsMade() {
+        let store = defaults()
+        let s = DictationSettings(defaults: store, talkKey: .rightOption)
+        s.adoptTalkLanguage("az-AZ")
+        #expect(s.language == "az-AZ")
+        #expect(store.object(forKey: "dictationLanguage") == nil)
+        s.adoptTalkLanguage("ru-RU")
+        #expect(s.language == "ru-RU")
+        s.adoptTalkLanguage("xx-XX")
+        #expect(s.language == "ru-RU")
+        s.language = ""
+        s.adoptTalkLanguage("tr-TR")
+        #expect(s.language.isEmpty)
+        #expect(DictationSettings(defaults: store, talkKey: .rightOption).language.isEmpty)
+    }
+}
+
 @Suite struct DictationMacTests {
     @Test func thePermissionIsNamedTheWayThisMacNamesIt() {
         #expect(PermissionPane.accessibility(major: 26, minor: 4) == "Accessibility")
@@ -539,7 +806,7 @@ private final class FakeBoard: PasteTarget {
     }
 
     @Test func everyProblemSaysWhatToDo() {
-        for issue in [DictationIssue.noKey, .micDenied, .accessibility, .keyPermission, .keyTaken] {
+        for issue in [DictationIssue.noKey, .micDenied, .accessibility, .keyPermission, .keyTaken, .relaunch] {
             #expect(!issue.title.isEmpty && !issue.detail.isEmpty && !issue.fix.isEmpty)
         }
         #expect(DictationIssue.accessibility.detail.contains(PermissionPane.accessibility))
@@ -562,6 +829,11 @@ private final class FakeBoard: PasteTarget {
         #expect(DictationMicChoice.pick(chosen: blackHole, inputs: [blackHole, usb, mac], builtIn: builtIn) == mac)
         #expect(DictationMicChoice.pick(chosen: nil, inputs: [blackHole, usb], builtIn: builtIn) == usb)
         #expect(DictationMicChoice.pick(chosen: blackHole, inputs: [blackHole], builtIn: builtIn) == nil)
+        let cable = OutputDevice(id: 10, uid: "vb-cable", name: "VB-Cable")
+        let virtual: (OutputDevice) -> Bool = { $0.id == 10 }
+        #expect(DictationMicChoice.pick(chosen: nil, inputs: [cable, usb], builtIn: builtIn, virtual: virtual) == usb)
+        #expect(DictationMicChoice.pick(chosen: nil, inputs: [cable], builtIn: builtIn, virtual: virtual) == nil)
+        #expect(DictationMicChoice.pick(chosen: cable, inputs: [cable, usb], builtIn: builtIn, virtual: virtual) == cable)
     }
 
     @MainActor @Test func theTapHintShowsAtMostTwiceADay() {

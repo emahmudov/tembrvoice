@@ -171,6 +171,7 @@ final class SpeakEngine {
     private nonisolated(unsafe) var recentSeconds = 0.0
     private nonisolated(unsafe) var segment: [AVAudioPCMBuffer]?
     private nonisolated(unsafe) var segmentStart = Date()
+    private nonisolated(unsafe) var dictating = false
     private nonisolated(unsafe) var dump: FileHandle?
     func setHandsFreeDump(_ path: String?) {
         micQueue.sync {
@@ -226,12 +227,26 @@ final class SpeakEngine {
         debugLog("hands-free: stopped")
     }
 
-    private nonisolated func hear(_ buf: AVAudioPCMBuffer) {
+    func holdForDictation(_ held: Bool) {
+        let dropped = micQueue.sync { () -> Bool in
+            let open = segment != nil
+            dictating = held
+            segment = nil
+            recent = []
+            recentSeconds = 0
+            detector.reset()
+            return open
+        }
+        if held, dropped, phase == .idle { onLive?(.idle, "", "") }
+        if handsFree { debugLog("hands-free: \(held ? "deaf while you dictate" : "listening again")\(dropped ? ", the sentence you began is dropped" : "")") }
+    }
+
+    nonisolated func hear(_ buf: AVAudioPCMBuffer) {
         let n = Int(buf.frameLength)
         guard n > 0, let d = buf.floatChannelData?[0] else { return }
         let seconds = Double(n) / buf.format.sampleRate
         dump?.write(Data(bytes: d, count: n * 4))
-        if feeding {
+        if feeding || dictating {
             segment = nil
             detector.reset()
             return

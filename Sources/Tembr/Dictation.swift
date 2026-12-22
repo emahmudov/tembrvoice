@@ -276,7 +276,8 @@ final class DictationSession: @unchecked Sendable {
 
     private func fail(_ error: Error) {
         guard !over else { return }
-        let reason = socket.closeReason.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        var reason = socket.closeReason.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        if reason.isEmpty, let status = (socket.response as? HTTPURLResponse)?.statusCode, status >= 400 { reason = "HTTP \(status)" }
         end()
         onEvent(.closed(reason.isEmpty ? error.localizedDescription : reason))
     }

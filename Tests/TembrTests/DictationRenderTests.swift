@@ -42,9 +42,11 @@ struct DictationRenderTests {
         for v: Float in [0.004, 0.03, 0.12, 0.06, 0.02] { level.push(v) }
         let states: [(String, DictationIndicator.Shown)] = [
             ("starting", .starting), ("listening", .listening(nil)), ("listening-write-in", .listening("Types in Japanese")),
-            ("silent", .silent), ("writing", .writing(nil)), ("translating", .writing("Russian")), ("done", .done),
+            ("silent", .silent), ("writing", .writing(nil)), ("translating", .writing("Russian")), ("done", .done(nil)),
+            ("done-kept", .done(Dictation.keptNote)),
             ("copied", .notice(Dictation.copiedMessage(.nothingFocused), problem: false)),
-            ("problem", .notice("Couldn't reach Google. Your words are kept: open Tembr in the menu bar and choose Try again.", problem: true)),
+            ("moved", .notice(Dictation.copiedMessage(.moved), problem: false)),
+            ("problem", .notice(DictationTrouble.message(nil, kept: true), problem: true)),
         ]
         for (name, shown) in states {
             let state = DictationIndicator.State()

@@ -13,10 +13,10 @@ saved under build/live-checks/ as live-check-<date>-<time>.txt (the table, with 
 settings it ran with) and .log (the full test output), so its numbers can be checked later.
 
 Needs the Google key in the Keychain item dictation-google; the test reads it and never prints it.
-The recordings and sentences stay outside the repo. Settings, all optional:
+The recordings and sentences stay outside the repo, so say where they are:
   TEMBR_LIVE_DIR        folder with sentences.csv, terms.txt and results/voice.json
-                        (default ~/Desktop/projects/dictation-app/test)
   TEMBR_LIVE_VOICE, TEMBR_LIVE_SENTENCES, TEMBR_LIVE_TERMS   single files instead
+Other settings, all optional:
   TEMBR_LIVE_RUNS       smart-auto,smart-lang,exact-auto,exact-lang (default smart-auto,smart-lang)
   TEMBR_LIVE_LANGUAGE   language for the *-lang runs (default az-AZ)
   TEMBR_LIVE_MODEL      transcription model (default the app's)
@@ -25,6 +25,11 @@ The recordings and sentences stay outside the repo. Settings, all optional:
   TEMBR_LIVE_TRANSLATE  recordings for the translation path (default 1,3,16,20,26)
 USAGE
   exit 0
+fi
+
+if [[ -z "${TEMBR_LIVE_DIR:-}" && ( -z "${TEMBR_LIVE_VOICE:-}" || -z "${TEMBR_LIVE_SENTENCES:-}" || -z "${TEMBR_LIVE_TERMS:-}" ) ]]; then
+  echo "Set TEMBR_LIVE_DIR to the folder with the recordings and sentences (scripts/live-check.sh --help)." >&2
+  exit 2
 fi
 
 SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk

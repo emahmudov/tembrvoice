@@ -21,11 +21,11 @@ Status: beta (0.1.0). Download the app from the Releases page; the beta is not n
 
 - Hold the talk key and speak your own language. The other side of the call hears the translation, spoken in a voice like yours. The app sends it into the meeting app through a virtual microphone (BlackHole 2ch), which it can install for you. Pick BlackHole 2ch as the call's microphone once: while you are not holding the key, Tembr passes your own voice through it, so the other side hears you between translations. Settings › Microphones can turn this off.
 - While the other side talks, the app shows live subtitles in your language. Either Google listens (all 77 languages, with your key) or this Mac does (nothing leaves it, fewer languages). A call's text is kept only if you choose a folder for it or turn on meeting recordings.
-- Dictation, off until you turn it on in Settings: hold the dictation key (fn unless you pick another), speak any language, let go, and clean text appears at the cursor in whatever app you are in. Google writes it down with your word list as hints; Tembr pastes it and gives your clipboard back. It can also write the text in another language. Nothing from dictation is saved; only the last one stays in memory for Paste last dictation.
+- Dictation, off until you turn it on in the panel or in Settings: hold the dictation key (fn unless you pick another), speak any language, let go, and clean text appears at the cursor in whatever app you are in. Google writes it down with your word list as hints. Text fields in most apps get the words directly; web pages and some apps get them through the clipboard, and Tembr puts your own clipboard back once the app has taken the text, if macOS lets Tembr read the clipboard (otherwise the text stays on the clipboard and Tembr says so). If you switch apps before the text arrives, it is copied instead of typed. It can also write the text in another language, and while you hold the key the call doesn't hear you. Nothing from dictation is saved; only the last one stays in memory for Paste last dictation.
 
 ## Requirements
 
-To run: macOS 14.4 or later. Interpreting and Google's subtitles need a Google API key, set in the app; subtitles on the Mac itself need Apple silicon and macOS 26.
+To run: macOS 14.4 or later. Interpreting, Google's subtitles and dictation need a Google API key, set in the app; subtitles on the Mac itself need Apple silicon and macOS 26.
 
 To build: Xcode 26.4 or later, or the Command Line Tools with the macOS 26.4 or 26.5 SDK (the macOS 27 SDK of the Command Line Tools lacks a SwiftUI macro plugin the build needs).
 

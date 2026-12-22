@@ -1,5 +1,5 @@
 NSAudioCaptureUsageDescription = "실시간 자막을 만들기 위해 이 앱이 Mac에서 재생 중인 소리를 읽습니다.";
-NSMicrophoneUsageDescription = "말하기 키나 받아쓰기 키를 누르고 있는 동안, 그리고 통화 중 내 목소리를 통화 앱에 전달하기 위해 이 앱이 마이크를 사용합니다.";
+NSMicrophoneUsageDescription = "말하기 키나 받아쓰기 키를 누르고 있는 동안, '키 없이 말하기'나 회의실 자막이 켜져 있을 때, 그리고 통화 중 내 목소리를 통화 앱에 전달하기 위해 이 앱이 마이크를 사용합니다.";
 NSSpeechRecognitionUsageDescription = "이 앱은 음성을 텍스트로 바꾸기 위해 음성 인식을 사용합니다.";
 NSLocalNetworkUsageDescription = "AI 서비스에 설정한 로컬 네트워크 서버에 연결할 때만 사용합니다. 이 앱은 다른 기기를 찾거나 연결하지 않습니다.";
 NSDocumentsFolderUsageDescription = "회의 후 회의록과 기록을 선택한 폴더에 저장하기 위해서입니다.";

@@ -1,5 +1,5 @@
 NSAudioCaptureUsageDescription = "本应用需要读取系统正在播放的声音，用于生成实时字幕。";
-NSMicrophoneUsageDescription = "按住说话键或听写键时，以及通话中把你的声音传给通话应用时，本应用会使用麦克风。";
+NSMicrophoneUsageDescription = "按住说话键或听写键时、开着“不用按键”或会议室字幕时，以及通话中把你的声音传给通话应用时，本应用会使用麦克风。";
 NSSpeechRecognitionUsageDescription = "本应用需要语音识别权限，把音频转成文字。";
 NSLocalNetworkUsageDescription = "只用来连接你在 AI 服务里填的局域网服务器。本应用不会查找或连接别的设备。";
 NSDocumentsFolderUsageDescription = "会后把纪要和文字记录存到你选的文件夹。";

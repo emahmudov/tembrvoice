@@ -51,7 +51,7 @@ SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk scripts/test.sh
 
 ## Debug tools
 
-A dev build accepts debug commands on the distributed notification `com.tembrvoice.debug`: build the client with `swiftc -O tools/lsctl.swift -o tools/lsctl`, then run, for example, `tools/lsctl state`. The full list of commands is the `switch` in `AppModel.debugCommand`, and the log is `/tmp/tembr-dev-debug.log`.
+A dev build accepts debug commands on the distributed notification `com.tembrvoice.debug`: build the client with `swiftc -O tools/lsctl.swift -o tools/lsctl`, then run, for example, `tools/lsctl state`. The full list of commands is the `switch` in `AppModel.debugCommand`, and the log is `/tmp/tembr-dev-debug.log`. A release build listens only when the hidden `debug` default is on, and even then it answers only the commands that read state (`AppModel.releaseDebugCommands`) and keeps the words of the call out of its replies.
 
 ## Licence
 

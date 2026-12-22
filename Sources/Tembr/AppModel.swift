@@ -1838,14 +1838,15 @@ final class AppModel: ObservableObject {
         MainThreadWatchdog.shared.start()
     }
 
-    static let micDebugCommands: Set<String> = ["handsFreeDump", "forward", "forwardDelay", "forwardRecord", "forwardTone",
-                                                "forwardPause", "forwardResume", "voiceMicRun", "talkDown", "talkUp", "speakOut",
-                                                "speakTest", "speakTestBegin", "speakTestEnd"]
+    static let releaseDebugCommands: Set<String> = [
+        "ping", "state", "micUsers", "shortcuts", "diagReport", "aiState", "dictationState", "endState", "fixState",
+        "forwardState", "hybridState", "importState", "notesState", "overlayState", "recordState", "speakTestState", "vocabState",
+    ]
 
     static func refusal(_ cmd: String, dev: Bool) -> String? {
         let name = cmd.split(separator: ":", maxSplits: 1).first.map(String.init) ?? ""
-        guard !dev, micDebugCommands.contains(name) else { return nil }
-        return "\(name): only in dev builds, it uses the microphone or records audio"
+        guard !dev, !releaseDebugCommands.contains(name) else { return nil }
+        return "\(name): only in dev builds, release builds answer only commands that read state"
     }
 
     func debugCommand(_ cmd: String) {

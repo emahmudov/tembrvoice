@@ -262,7 +262,7 @@ struct FirstRunView: View {
             VStack(alignment: .leading, spacing: 4) {
                 (Text("Last step: in your call app, choose ") + Text("BlackHole 2ch").foregroundColor(Tone.themText) + Text(" as the microphone."))
                     .font(.system(size: 14, weight: .semibold))
-                Text("In Zoom, Teams, Meet or any other call app, open the microphone menu and pick BlackHole 2ch once. The call then hears your own voice, and the translation while you hold \(TalkKeyName.short(settings.talkKey)), so you never switch microphones during a call. Keep Tembr open while you talk. Tembr tells you in the menu bar when your call app has picked it.")
+                Text("In Zoom, Teams, Meet or another call app, open the microphone menu and pick BlackHole 2ch once, and keep it for the whole call. While you hold \(TalkKeyName.short(settings.talkKey)), the call hears the translation instead of your voice; when it ends, it hears you again. Keep Tembr open while you talk. Tembr tells you in the menu bar when your call app has picked it.")
                     .font(.system(size: 12.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

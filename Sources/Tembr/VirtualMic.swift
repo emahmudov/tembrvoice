@@ -193,6 +193,7 @@ final class LoopbackRecorder: @unchecked Sendable {
     private var proc: AudioDeviceIOProcID?
     private(set) var sampleRate: Double = 48_000
     private var firstAt: Date?
+    private var skip = 0
     var startedAt: Date? { lock.lock(); defer { lock.unlock() }; return firstAt }
     private let queue = DispatchQueue(label: Brand.label("loopback"))
 
@@ -212,8 +213,12 @@ final class LoopbackRecorder: @unchecked Sendable {
             let frames = Int(first.mDataByteSize) / MemoryLayout<Float>.size / channels
             let p = data.assumingMemoryBound(to: Float.self)
             self.lock.lock()
-            if self.firstAt == nil { self.firstAt = Date().addingTimeInterval(-Double(frames) / self.sampleRate) }
-            for i in 0..<frames { self.samples.append(p[i * channels]) }
+            let from = min(self.skip, frames)
+            self.skip -= from
+            if from < frames {
+                if self.firstAt == nil { self.firstAt = Date().addingTimeInterval(-Double(frames - from) / self.sampleRate) }
+                for i in from..<frames { self.samples.append(p[i * channels]) }
+            }
             self.lock.unlock()
         }
         guard status == noErr, let proc else {
@@ -223,6 +228,14 @@ final class LoopbackRecorder: @unchecked Sendable {
         let started = AudioDeviceStart(deviceID, proc)
         debugLog("loopback: recording device \(deviceID) at \(sampleRate) Hz, start=\(started)")
         return started == noErr
+    }
+
+    func restart(skipping seconds: Double) {
+        lock.lock()
+        samples.removeAll(keepingCapacity: true)
+        firstAt = nil
+        skip = Int(seconds * sampleRate)
+        lock.unlock()
     }
 
     func stop() -> [AVAudioPCMBuffer] {

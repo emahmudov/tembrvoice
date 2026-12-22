@@ -43,6 +43,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var forwardingTo: String?
     var forwardWatch = ForwardWatch()
     var forwardApp: String?
+    @Published private(set) var forwardNotice = ForwardNotice.pending(setupDone: UserDefaults.standard.bool(forKey: "setupDone"))
+    private var passVoiceSetting: AnyCancellable?
     @Published var voicePickerOpen = false
     @Published var aiModelsOpen = false
 
@@ -218,6 +220,10 @@ final class AppModel: ObservableObject {
                     }
                 }
             }
+        speak.forwardMode = settings.passVoice ? .auto : .off
+        passVoiceSetting = settings.$passVoice.dropFirst().sink { [weak self] on in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.passVoiceChanged(on) } }
+        }
         speakerSetting = settings.$speakerVoices.sink { [weak self] on in
             TranscriptExport.voices = on
             self?.listen.router.setVoiceCapture(on)
@@ -364,6 +370,7 @@ final class AppModel: ObservableObject {
         }
 
         let began: () -> Void = { [weak self] in
+            Self.onMain { self?.speak.talkKey(down: true) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard self?.dictation.holding != true else { return }
@@ -372,6 +379,7 @@ final class AppModel: ObservableObject {
             }
         }
         let ended: () -> Void = { [weak self] in
+            Self.onMain { self?.speak.talkKey(down: false) }
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.speak.pressEnded() } }
         }
         talkCombo.onDown = began
@@ -379,6 +387,7 @@ final class AppModel: ObservableObject {
         talkSolo.onDown = began
         talkSolo.onUp = ended
         talkSolo.onCancel = { [weak self] in
+            Self.onMain { self?.speak.talkKey(down: false) }
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.speak.pressCancelled() } }
         }
         overlay.onCollapsed = { [weak self] in
@@ -557,6 +566,19 @@ final class AppModel: ObservableObject {
     func updateForwardingTo() {
         let to = speak.forwarding ? forwardApp ?? "" : nil
         if to != forwardingTo { forwardingTo = to }
+    }
+
+    private func passVoiceChanged(_ on: Bool) {
+        speak.forwardMode = on ? .auto : .off
+        debugLog("voice forward: pass my voice \(on ? "on" : "off")")
+        refreshForward()
+        dismissForwardNotice()
+    }
+
+    func dismissForwardNotice() {
+        guard forwardNotice else { return }
+        forwardNotice = false
+        ForwardNotice.dismiss()
     }
 
     func showMicGuide(_ user: MicUser) {
@@ -1005,9 +1027,17 @@ final class AppModel: ObservableObject {
 
     enum ShortcutRole { case talk, toggle, dictation }
 
+    nonisolated static func onMain(_ body: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread { MainActor.assumeIsolated(body) } else { DispatchQueue.main.async { MainActor.assumeIsolated(body) } }
+    }
+
     func applyTalkKey() {
         talkCombo.unregister()
         talkSolo.stop()
+        if speak.keyHeld {
+            speak.talkKey(down: false)
+            speak.pressCancelled()
+        }
         var needsPermission = false
         if settings.speakEnabled && !shortcutsSuspended {
             if settings.talkKey.isSolo {
@@ -1807,10 +1837,16 @@ final class AppModel: ObservableObject {
         MainThreadWatchdog.shared.start()
     }
 
+    static let micDebugCommands: Set<String> = ["handsFreeDump", "forward", "forwardDelay", "forwardRecord", "forwardTone",
+                                                "forwardPause", "forwardResume", "voiceMicRun"]
+
     func debugCommand(_ cmd: String) {
         debugLog("debug command: \(cmd)")
         let parts = cmd.split(separator: ":", maxSplits: 1).map(String.init)
         let arg = parts.count > 1 ? parts[1] : ""
+        if Self.micDebugCommands.contains(parts.first ?? ""), !DevBuild.isDev {
+            return debugFail("\(parts.first ?? ""): only in dev builds, it opens or records the microphone", code: "dev_only")
+        }
         switch parts.first ?? "" {
         case "ping":
             let snapshot = debugSnapshot(["build"])
@@ -2237,8 +2273,12 @@ final class AppModel: ObservableObject {
         case "speakMute": speak.debugMute = arg != "off"
         case "handsFree": settings.speakHandsFree = arg != "off"
         case "handsFreeDump": speak.setHandsFreeDump(arg.isEmpty ? nil : arg)
-        case "talkDown": speak.pressBegan()
-        case "talkUp": speak.pressEnded()
+        case "talkDown":
+            speak.talkKey(down: true)
+            speak.pressBegan()
+        case "talkUp":
+            speak.talkKey(down: false)
+            speak.pressEnded()
         case "stall": Thread.sleep(forTimeInterval: Double(arg) ?? 3)
         case "speakVP": speak.echoCancel = arg != "off"
         case "forward":
@@ -2254,6 +2294,7 @@ final class AppModel: ObservableObject {
             let kv = arg.split(separator: "=", maxSplits: 1).map(String.init)
             guard kv.count == 2, let seconds = Double(kv[0]) else { return debugFail("forwardRecord: use seconds=path", code: "bad_arg") }
             Task { await recordVirtualMic(seconds: seconds, to: kv[1]) }
+        case "forwardNotice": forwardNotice = arg != "off"
         case "forwardTone": speak.forwarder.testTone = arg != "off"
         case "forwardPause": speak.pauseForward(ForwardPause(arg.isEmpty ? "debug" : arg))
         case "forwardResume": speak.resumeForward(ForwardPause(arg.isEmpty ? "debug" : arg))
@@ -2469,15 +2510,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { menu.tembrDockMenu() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if VoiceForward.warnsOnQuit(forwarding: model.speak.forwarding, relaunching: model.relaunching,
-                                    systemQuit: VoiceForward.quitBySystem) {
+        if !model.relaunching { model.refreshMicUsers() }
+        let call = VoiceForward.callApp(model.micUsers)
+        if VoiceForward.warnsOnQuit(callListens: call != nil, relaunching: model.relaunching,
+                                    systemQuit: VoiceForward.quitBySystem), let call {
             NSApp.activate()
-            let app = model.forwardingTo.flatMap { $0.isEmpty ? nil : $0 }
+            let mic = model.virtualMic?.name ?? "BlackHole 2ch"
             let alert = NSAlert()
             alert.messageText = "Quit Tembr during your call?"
-            alert.informativeText = app.map {
-                "\($0) uses BlackHole 2ch as its microphone. If Tembr quits, the other side hears silence until you choose your usual microphone in \($0)."
-            } ?? "Your call app uses BlackHole 2ch as its microphone. If Tembr quits, the other side hears silence until you choose your usual microphone there."
+            alert.informativeText = "\(call.name) uses \(mic) as its microphone. If Tembr quits, the other side hears silence until you choose your usual microphone in \(call.name)."
             alert.addButton(withTitle: "Keep Tembr Open")
             alert.addButton(withTitle: "Quit Anyway")
             let quit = alert.runModal() == .alertSecondButtonReturn

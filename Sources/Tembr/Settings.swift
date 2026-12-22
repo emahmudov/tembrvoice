@@ -61,6 +61,9 @@ final class AppSettings: ObservableObject {
     @Published var speakHandsFree: Bool {
         didSet { save() }
     }
+    @Published var passVoice: Bool {
+        didSet { save() }
+    }
     @Published var speakFrom: String {
         didSet { save() }
     }
@@ -262,6 +265,7 @@ final class AppSettings: ObservableObject {
             ?? liveLanguages.first { lang in Locale.preferredLanguages.contains { $0.hasPrefix(lang.code + "-") || $0 == lang.code } }?.locale
             ?? speakLocale(forLanguage: Tembr.myLanguage(systemLanguages: Locale.preferredLanguages))
         speakHandsFree = defaults.bool(forKey: "speakHandsFree")
+        passVoice = defaults.object(forKey: "passVoice") as? Bool ?? true
         speakTo = defaults.string(forKey: "speakTo") ?? "room"
         speakOutput = defaults.string(forKey: "speakOutput") ?? ""
         autoSystemMic = defaults.object(forKey: "autoSystemMic") as? Bool ?? false
@@ -327,6 +331,7 @@ final class AppSettings: ObservableObject {
         defaults.set(speakConfirmed, forKey: "speakConfirmed")
         defaults.set(speakFrom, forKey: "speakFrom")
         defaults.set(speakHandsFree, forKey: "speakHandsFree")
+        defaults.set(passVoice, forKey: "passVoice")
         defaults.set(speakTo, forKey: "speakTo")
         defaults.set(speakOutput, forKey: "speakOutput")
         defaults.set(autoSystemMic, forKey: "autoSystemMic")

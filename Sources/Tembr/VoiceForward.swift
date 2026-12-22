@@ -11,7 +11,8 @@ enum VoiceForward {
     enum Mode: String { case auto, on, off }
 
     static func callApp(_ users: [MicUser]) -> MicUser? {
-        users.first { CallApps.known.contains($0.bundleID) && $0.state == .virtualMic }
+        let hearing = users.filter(CallApps.hears)
+        return hearing.first { CallApps.known.contains($0.bundleID) } ?? hearing.first
     }
 
     static func wanted(callHears: Bool, mode: Mode, handsFree: Bool, micAllowed: Bool) -> Bool {
@@ -23,12 +24,8 @@ enum VoiceForward {
         }
     }
 
-    static func open(phase: SpeakEngine.Phase, testing: Bool, playing: Bool, paused: Bool = false) -> Bool {
-        phase == .idle && !testing && !playing && !paused
-    }
-
-    static func warnsOnQuit(forwarding: Bool, relaunching: Bool, systemQuit: Bool) -> Bool {
-        forwarding && !relaunching && !systemQuit
+    static func warnsOnQuit(callListens: Bool, relaunching: Bool, systemQuit: Bool) -> Bool {
+        callListens && !relaunching && !systemQuit
     }
 
     static let systemQuitReasons: Set<OSType> = [
@@ -50,6 +47,75 @@ struct ForwardPause: Hashable, Sendable {
     init(_ reason: String) { self.reason = reason }
 
     static let dictation = ForwardPause("dictation")
+    static let soundTest = ForwardPause("the sound test")
+}
+
+struct ForwardHold: Equatable {
+    static let tail: TimeInterval = 0.15
+
+    var key = false
+    var turn = false
+    var paused = false
+    var voiceUntil = Date.distantPast
+
+    var reopens: Date { voiceUntil.addingTimeInterval(Self.tail) }
+
+    func holds(at now: Date) -> Bool { key || turn || paused || now < reopens }
+
+    func timer(at now: Date) -> Date? { !key && !turn && !paused && now < reopens ? reopens : nil }
+
+    func reason(at now: Date) -> String {
+        if paused { return "held" }
+        if key { return "held while the key is down" }
+        if turn { return "held for the translation" }
+        return now < reopens ? "held until the translation has played" : "your voice goes through"
+    }
+}
+
+struct VoiceQueue: Equatable {
+    static let lead: TimeInterval = 0.3
+    private(set) var until = Date.distantPast
+
+    func empty(at now: Date) -> Bool { until < now }
+
+    mutating func start(at now: Date) { until = now.addingTimeInterval(Self.lead) }
+
+    mutating func add(_ seconds: TimeInterval) { until += seconds }
+
+    mutating func played(at now: Date) { until = max(until, now) }
+
+    mutating func flush() { until = .distantPast }
+}
+
+enum ForwardNotice {
+    static let key = "forwardNoticeDone"
+
+    static func pending(setupDone: Bool, _ defaults: UserDefaults = .standard) -> Bool {
+        if defaults.object(forKey: key) == nil, !setupDone { defaults.set(true, forKey: key) }
+        return setupDone && !defaults.bool(forKey: key)
+    }
+
+    static func dismiss(_ defaults: UserDefaults = .standard) { defaults.set(true, forKey: key) }
+}
+
+struct ForwardRetry: Equatable {
+    static let steady: TimeInterval = 30
+    private(set) var failures = 0
+    private(set) var at = Date.distantPast
+
+    static func delay(after failures: Int) -> TimeInterval { failures < 2 ? 0 : min(60, 3 * pow(2, Double(failures - 2))) }
+
+    func ready(at now: Date) -> Bool { now >= at }
+
+    mutating func failed(at now: Date) {
+        failures += 1
+        at = now.addingTimeInterval(Self.delay(after: failures))
+    }
+
+    mutating func reset() {
+        failures = 0
+        at = .distantPast
+    }
 }
 
 struct ForwardWatch {
@@ -81,6 +147,14 @@ final class ForwardRing {
         var largestRead: Int
     }
 
+    struct Largest {
+        private var now = 0
+        private var before = 0
+        var frames: Int { max(now, before) }
+        mutating func add(_ n: Int) { now = max(now, n) }
+        mutating func turn() { before = now; now = 0 }
+    }
+
     let rate: Double
     let capacity: Int
     private let data: UnsafeMutablePointer<Float>
@@ -92,19 +166,22 @@ final class ForwardRing {
     private let highest: Int
     private let slack: Int
     private let resyncAbove: Int
+    private let bump: Int
+    private let calmFrames: Int
     private var priming = true
     private var level = 0.0
-    private(set) var gain: Float = 1
-    var open = true
+    private(set) var gain: Float
+    var open: Bool
     private let step: Float
     private var underruns = 0
     private var slips = 0
     private var resyncs = 0
-    private var largestWrite = 0
-    private var largestRead = 0
+    private var writes = Largest()
+    private var reads = Largest()
+    private var calm = 0
 
     init(rate: Double, target: Double = 0.008, margin: Double = 0.0015, highest: Double = 0.06,
-         slack: Double = 0.001, capacity: Double = 0.5, ramp: Double = 0.015) {
+         slack: Double = 0.001, capacity: Double = 0.5, ramp: Double = 0.015, calm: Double = 10, open: Bool = true) {
         self.rate = rate
         self.capacity = max(64, Int(rate * capacity))
         self.target = max(1, Int(rate * target))
@@ -112,7 +189,11 @@ final class ForwardRing {
         self.margin = Int(rate * margin)
         self.highest = Int(rate * highest)
         self.slack = max(1, Int(rate * slack))
-        self.resyncAbove = Int(rate * 0.04)
+        resyncAbove = Int(rate * 0.04)
+        bump = max(2, Int(rate * 0.002))
+        calmFrames = max(1, Int(rate * calm))
+        self.open = open
+        gain = open ? 1 : 0
         step = Float(1 / max(1, rate * ramp))
         data = .allocate(capacity: self.capacity)
         data.initialize(repeating: 0, count: self.capacity)
@@ -122,18 +203,23 @@ final class ForwardRing {
 
     var stats: Stats {
         Stats(fill: count, target: target, underruns: underruns, slips: slips, resyncs: resyncs,
-              largestWrite: largestWrite, largestRead: largestRead)
+              largestWrite: writes.frames, largestRead: reads.frames)
     }
+
+    private var floor: Int { max(base, reads.frames + writes.frames + slack + margin) }
+    private var ceiling: Int { max(highest, floor + highest / 3) }
+    private var below: Int { max(slack, (writes.frames - min(reads.frames, writes.frames)) / 2) }
 
     func restart() {
         priming = true
-        largestRead = 0
+        reads = Largest()
+        calm = 0
         target = base
     }
 
     func write(_ src: UnsafePointer<Float>, frames: Int, stride: Int = 1) {
         guard frames > 0 else { return }
-        largestWrite = max(largestWrite, frames)
+        writes.add(frames)
         for i in 0..<frames {
             if count == capacity {
                 head = (head + 1) % capacity
@@ -146,8 +232,8 @@ final class ForwardRing {
 
     func read(into out: UnsafeMutablePointer<Float>, frames n: Int) {
         guard n > 0 else { return }
-        largestRead = max(largestRead, n)
-        target = min(highest, max(target, largestRead + largestWrite + slack + margin))
+        reads.add(n)
+        settle(n)
         if priming {
             guard count >= max(target, n) else {
                 out.update(repeating: 0, count: n)
@@ -157,7 +243,7 @@ final class ForwardRing {
             if count > target { drop(count - target) }
             level = Double(count)
         }
-        if count > target + resyncAbove {
+        if count > target + max(resyncAbove, writes.frames + reads.frames) {
             drop(count - target)
             resyncs += 1
             level = Double(count)
@@ -168,7 +254,7 @@ final class ForwardRing {
             consume = n + 1
             level -= 1
             slips += 1
-        } else if level < Double(target - slack), n > 1 {
+        } else if level < Double(target - below), n > 1 {
             consume = n - 1
             level += 1
             slips += 1
@@ -180,7 +266,8 @@ final class ForwardRing {
             drop(have)
             priming = true
             underruns += 1
-            target = min(highest, target + max(1, Int(rate * 0.002)))
+            calm = 0
+            target = min(ceiling, target + bump)
             shape(out, n)
             return
         }
@@ -197,6 +284,18 @@ final class ForwardRing {
             drop(n)
         }
         shape(out, n)
+    }
+
+    private func settle(_ n: Int) {
+        calm += n
+        if calm >= calmFrames {
+            calm = 0
+            writes.turn()
+            reads.turn()
+            reads.add(n)
+            target -= bump / 2
+        }
+        target = min(ceiling, max(target, floor))
     }
 
     private func copy(_ frames: Int, into out: UnsafeMutablePointer<Float>) {
@@ -252,7 +351,7 @@ final class ForwardPipe: @unchecked Sendable {
     private static let scratchFrames = 16_384
     private let scratch = UnsafeMutablePointer<Float>.allocate(capacity: ForwardPipe.scratchFrames)
 
-    init(rate: Double) { ring = ForwardRing(rate: rate) }
+    init(rate: Double, open: Bool = true) { ring = ForwardRing(rate: rate, open: open) }
 
     deinit { scratch.deallocate() }
 
@@ -357,8 +456,12 @@ enum DeviceInfo {
             want = UInt32(min(max(Double(frames), range.mMinimum), range.mMaximum))
         }
         addr.mSelector = kAudioDevicePropertyBufferFrameSize
-        return AudioObjectSetPropertyData(device, &addr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &want) == noErr
+        let status = AudioObjectSetPropertyData(device, &addr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &want)
+        if status != noErr { debugLog("audio device \(device): buffer of \(want) frames refused (\(status))") }
+        return status == noErr
     }
+
+    static func bufferFrames(_ device: AudioObjectID) -> UInt32? { uint32(device, kAudioDevicePropertyBufferFrameSize) }
 
     static func firstStreamFormat(_ device: AudioObjectID, scope: AudioObjectPropertyScope) -> AudioStreamBasicDescription? {
         var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: scope,
@@ -411,7 +514,11 @@ final class VoiceForwarder: @unchecked Sendable {
     private(set) var inputRate = 0.0
     private(set) var startedAt: Date?
     private var outputSince: Date?
+    private var buffers: [(device: AudioObjectID, frames: UInt32)] = []
+    private var watching: (device: AudioObjectID, block: AudioObjectPropertyListenerBlock)?
+    private static let watched = [kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyDeviceIsAlive]
     var onBroken: (() -> Void)?
+    var onInputChanged: (() -> Void)?
 
     var running: Bool { pipe != nil }
 
@@ -425,21 +532,25 @@ final class VoiceForwarder: @unchecked Sendable {
             && self.input?.id == input.id && self.output?.id == output.id
     }
 
-    var healthy: Bool {
-        guard let pipe, let input, let engine, !broken, engine.isRunning else { return false }
-        if DeviceInfo.rate(input.id) != inputRate { return false }
+    enum Problem: Equatable { case stopped, rateChanged, micStalled, outputStalled }
+
+    var problem: Problem? {
+        guard let pipe, let input, let engine, !broken, engine.isRunning else { return .stopped }
+        if DeviceInfo.rate(input.id) != inputRate { return .rateChanged }
         let now = HostClock.now
-        if let startedAt, Date().timeIntervalSince(startedAt) >= 2, HostClock.seconds(now &- pipe.lastInput) >= 1 { return false }
-        if let outputSince, Date().timeIntervalSince(outputSince) >= 1, HostClock.seconds(now &- pipe.lastOutput) >= 0.5 { return false }
-        return true
+        if let startedAt, Date().timeIntervalSince(startedAt) >= 2, HostClock.seconds(now &- pipe.lastInput) >= 1 { return .micStalled }
+        if let outputSince, Date().timeIntervalSince(outputSince) >= 1, HostClock.seconds(now &- pipe.lastOutput) >= 0.5 { return .outputStalled }
+        return nil
     }
+
+    var healthy: Bool { problem == nil }
 
     var outputStalled: Bool {
         guard let pipe, let outputSince, Date().timeIntervalSince(outputSince) >= 1 else { return false }
         return broken || engine?.isRunning != true || HostClock.seconds(HostClock.now &- pipe.lastOutput) >= 0.5
     }
 
-    func start(input: OutputDevice, output: OutputDevice) -> Bool {
+    func start(input: OutputDevice, output: OutputDevice, open: Bool) -> Bool {
         stop()
         guard let rate = DeviceInfo.rate(input.id),
               let format = DeviceInfo.firstStreamFormat(input.id, scope: kAudioObjectPropertyScopeInput),
@@ -449,11 +560,15 @@ final class VoiceForwarder: @unchecked Sendable {
             debugLog("voice forward: \(input.name) has no usable input format")
             return false
         }
-        let pipe = ForwardPipe(rate: rate)
+        let pipe = ForwardPipe(rate: rate, open: open)
+        buffers = [input.id, output.id].compactMap { id in DeviceInfo.bufferFrames(id).map { (id, $0) } }
         DeviceInfo.setBufferFrames(input.id, Self.ioFrames(at: rate))
         DeviceInfo.setBufferFrames(output.id, Self.ioFrames(at: DeviceInfo.rate(output.id) ?? rate))
 
-        guard let engine = makeOutput(pipe, format: stereo, to: output) else { return false }
+        guard let engine = makeOutput(pipe, format: stereo, to: output) else {
+            restoreBuffers()
+            return false
+        }
 
         var id: AudioDeviceIOProcID?
         let made = AudioDeviceCreateIOProcIDWithBlock(&id, input.id, nil) { _, data, time, _, _ in
@@ -465,6 +580,7 @@ final class VoiceForwarder: @unchecked Sendable {
         }
         guard made == noErr, let id else {
             dropOutput(engine)
+            restoreBuffers()
             debugLog("voice forward: microphone \(input.name) failed (\(made))")
             return false
         }
@@ -472,12 +588,14 @@ final class VoiceForwarder: @unchecked Sendable {
         guard started == noErr else {
             AudioDeviceDestroyIOProcID(input.id, id)
             dropOutput(engine)
+            restoreBuffers()
             debugLog("voice forward: microphone \(input.name) did not start (\(started))")
             return false
         }
         self.pipe = pipe
         self.proc = id
         self.engine = engine
+        watch(input.id)
         self.input = input
         self.output = output
         self.format = stereo
@@ -491,12 +609,14 @@ final class VoiceForwarder: @unchecked Sendable {
     }
 
     func stop() {
+        unwatch()
         if let proc, let input {
             AudioDeviceStop(input.id, proc)
             AudioDeviceDestroyIOProcID(input.id, proc)
         }
         proc = nil
         dropOutput(engine)
+        restoreBuffers()
         engine = nil
         pipe = nil
         input = nil
@@ -505,6 +625,33 @@ final class VoiceForwarder: @unchecked Sendable {
         startedAt = nil
         outputSince = nil
         broken = false
+    }
+
+    private func watch(_ device: AudioObjectID) {
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.onInputChanged?() }
+        for selector in Self.watched {
+            var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                  mElement: kAudioObjectPropertyElementMain)
+            AudioObjectAddPropertyListenerBlock(device, &addr, .main, block)
+        }
+        watching = (device, block)
+    }
+
+    private func unwatch() {
+        guard let watching else { return }
+        for selector in Self.watched {
+            var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                  mElement: kAudioObjectPropertyElementMain)
+            AudioObjectRemovePropertyListenerBlock(watching.device, &addr, .main, watching.block)
+        }
+        self.watching = nil
+    }
+
+    private func restoreBuffers() {
+        for b in buffers where DeviceInfo.bufferFrames(b.device).map({ $0 != b.frames }) ?? false {
+            DeviceInfo.setBufferFrames(b.device, b.frames)
+        }
+        buffers = []
     }
 
     @discardableResult

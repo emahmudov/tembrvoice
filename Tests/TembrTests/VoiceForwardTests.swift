@@ -564,6 +564,19 @@ import Testing
         #expect(empty.until == .distantPast)
     }
 
+    @Test func aFailedRestartDropsWhatWasQueuedInsteadOfPlayingItLate() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 61_000)
+        var queue = VoiceQueue()
+        queue.start(at: t0)
+        queue.add(2)
+        #expect(ForwardHold(turnOpen: true, voiceUntil: queue.voiceUntil).holds(at: t0 + 1))
+        queue.flush()
+        queue.delay(0.05, at: t0 + 1)
+        #expect(queue.empty(at: t0 + 1))
+        #expect(queue.voiceUntil == .distantPast)
+        #expect(!ForwardHold(turnOpen: true, voiceUntil: queue.voiceUntil).holds(at: t0 + 1))
+    }
+
     @Test func aBurstAfterTheReleaseKeepsYourVoiceHeldUntilItHasPlayed() {
         let t0 = Date(timeIntervalSinceReferenceDate: 10_000)
         var turn = LiveTurn(from: "az", to: "en")

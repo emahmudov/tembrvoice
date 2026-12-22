@@ -1321,7 +1321,13 @@ final class SpeakEngine {
         out.disconnectNodeOutput(player)
         out.connect(player, to: out.mainMixerNode, format: format)
         defer { voiceQueue.delay(Date().timeIntervalSince(changed) + 0.05, at: changed) }
-        do { try out.start() } catch { debugLog("voice output restart failed: \(error)"); return }
+        do { try out.start() } catch {
+            debugLog("voice output restart failed: \(error), dropped what was queued")
+            player.stop()
+            voiceQueue.flush()
+            gateForward()
+            return
+        }
         if playing { player.play() }
         debugLog("voice output: configuration changed, engine restarted (playing=\(playing))")
     }

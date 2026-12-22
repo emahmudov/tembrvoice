@@ -125,9 +125,20 @@ import Testing
     }
 
     @Test func devLogsLiveInTheUsersLibrary() {
-        #expect(DevBuild.logPath.hasPrefix(NSHomeDirectory() + "/Library/Logs/Tembr"))
+        let library = NSHomeDirectory() + "/Library/Logs/Tembr"
+        #expect(DevBuild.logFolder(override: nil, bundled: true).path.hasPrefix(library))
+        #expect(DevBuild.logFolder(override: "/private/tmp/elsewhere", bundled: true).path.hasPrefix(library))
+        #expect(DevBuild.logFolder(override: nil, bundled: false).path.hasPrefix(library))
+        #expect(DevBuild.logFolder(override: "relative/folder", bundled: false).path.hasPrefix(library))
         #expect(!DevBuild.logPath.hasPrefix("/tmp"))
         #expect(mode(URL(fileURLWithPath: DevBuild.logPath).deletingLastPathComponent().path) == 0o700)
+    }
+
+    @Test func testRunsLogIntoTheirOwnFolder() {
+        #expect(DevBuild.logFolder(override: "/private/tmp/test-logs", bundled: false).path == "/private/tmp/test-logs")
+        guard let folder = Brand.env("LOG_DIR") else { return }
+        #expect(DevBuild.logPath.hasPrefix(folder + "/"))
+        #expect(!DevBuild.logPath.hasPrefix(NSHomeDirectory() + "/Library/Logs"))
     }
 
     @Test func logFilesAreForThisUserOnlyAndRotate() throws {

@@ -26,8 +26,11 @@ enum DevBuild {
         return "-" + String(safe)
     }
 
-    static var logFolder: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/" + supportFolder, isDirectory: true)
+    static var logFolder: URL { logFolder(override: Brand.env("LOG_DIR"), bundled: Bundle.main.bundleIdentifier != nil) }
+
+    static func logFolder(override: String?, bundled: Bool) -> URL {
+        if !bundled, let override, override.hasPrefix("/") { return URL(fileURLWithPath: override, isDirectory: true) }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/" + supportFolder, isDirectory: true)
     }
 
     static let logLimit = 5 << 20

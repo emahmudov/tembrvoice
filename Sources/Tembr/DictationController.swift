@@ -233,7 +233,7 @@ final class Dictation: ObservableObject {
     var runRecording: (Data, DictationSetup, LiveAuth, Double, Double) async -> DictationRun.Result = {
         await DictationRun.run(pcm: $0, setup: $1, auth: $2, pace: $3, limit: $4)
     }
-    var translate: (String, String, String) async -> String? = { await DictationTranslation.translate($0, to: $1, key: $2) }
+    var translate: (String, String?, String, String) async -> String? = { await DictationTranslation.translate($0, from: $1, to: $2, key: $3) }
     var warm: (String) -> Void = { DictationTranslation.warm(key: $0) }
     var pickMicrophone: (() -> OutputDevice?)?
     var isFront: (pid_t) -> Bool = { NSWorkspace.shared.frontmostApplication?.processIdentifier == $0 }
@@ -858,9 +858,10 @@ final class Dictation: ObservableObject {
         phase = .translating
         indicator.show(.writing(Languages.name(of: target)))
         let started = Date()
+        let detected = transcript.language.map(LiveInterpreter.appCode)
         Task { [weak self] in
             guard let self else { return }
-            let translated = await self.translate(text, target, key)
+            let translated = await self.translate(text, detected, target, key)
             debugLog(String(format: "dictation: translated in %.2f s, ok %@", Date().timeIntervalSince(started), translated == nil ? "no" : "yes"))
             self.put(translated ?? text, untranslated: translated == nil, generation: gen)
         }

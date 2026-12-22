@@ -398,7 +398,11 @@ final class DictationRig {
     @Test func writeInTranslatesOnlyWhenTheLanguagesDiffer() async {
         let rig = DictationRig()
         rig.settings.writeIn = "en"
-        rig.dictation.translate = { text, target, _ in "[\(target)] \(text)" }
+        var detected: [String?] = []
+        rig.dictation.translate = { text, spoken, target, _ in
+            detected.append(spoken)
+            return "[\(target)] \(text)"
+        }
         await rig.hold()
         await rig.release()
         await rig.answer("Salam.", language: "az")
@@ -407,6 +411,7 @@ final class DictationRig {
         await rig.release()
         await rig.answer("Hello.", language: "en")
         #expect(rig.focus.typed.last == " Hello.")
+        #expect(detected == ["az"])
     }
 
     @Test func tryAgainAndPasteLastCheckBeforeLeavingThePanel() async {

@@ -182,6 +182,27 @@ final class TryLog: @unchecked Sendable {
         #expect(took < 2.5)
     }
 
+    @Test func anAnswerInTheSpokenLanguageCountsAsAFailedTry() async {
+        TranslateStub.reset(["first": .init(delay: 0.02, status: 200, text: "Bu gün hava çox gözəldir."),
+                             "second": .init(delay: 0.02, status: 200, text: "The weather is very nice today.")])
+        let tried = await DictationTranslation.translateTrying("Bu gün hava çox gözəldir.", from: "az", to: "en", key: "test-key",
+                                                               session: TranslateStub.session(), backupSession: TranslateStub.session(),
+                                                               retrySession: TranslateStub.session(), timing: .init(hedge: 3, retry: 3.5, last: 4, deadline: 6),
+                                                               trouble: DictationTranslation.Trouble())
+        #expect(tried.map(\.text) == [nil, "The weather is very nice today."])
+        #expect(tried.first?.problem == "the text came back untranslated")
+
+        TranslateStub.reset(["first": .init(delay: 0.02, status: 200, text: "Bu gün hava çox gözəldir.")])
+        let unknown = await DictationTranslation.translateTrying("Bu gün hava çox gözəldir.", to: "en", key: "test-key",
+                                                                 session: TranslateStub.session(), backupSession: TranslateStub.session(),
+                                                                 retrySession: TranslateStub.session(), timing: .init(hedge: 3, retry: 3.5, last: 4, deadline: 6),
+                                                                 trouble: DictationTranslation.Trouble())
+        #expect(unknown.map(\.text) == ["Bu gün hava çox gözəldir."])
+        #expect(DictationTranslation.mustChange("Привет, как дела?", from: "ru-RU", to: "en"))
+        #expect(!DictationTranslation.mustChange("Kubernetes 1.30", from: "az", to: "en"))
+        #expect(!DictationTranslation.mustChange("Hello there, my friend.", from: "en-US", to: "en"))
+    }
+
     @Test func failuresBringInTheOtherModelAtOnce() async {
         TranslateStub.reset(["first": .init(delay: 0.02, status: 503, text: ""), "second": .init(delay: 0.02, status: 200, text: "Hi.")])
         let started = Date()

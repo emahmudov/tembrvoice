@@ -230,7 +230,7 @@ struct DictationSection<KeyField: View>: View {
                     ForEach(Self.writeLanguages, id: \.code) { Text($0.menuTitle).tag($0.code) }
                 } label: {
                     Text("Write in")
-                    Text(settings.writeInName.map { "Speak any language and get the text in \($0). It takes about a second longer." }
+                    Text(settings.writeInName.map { "Speak any language and get the text in \($0), usually less than a second later. If Google can't translate it within 3 seconds, it comes in the language you spoke." }
                          ?? "The text comes out in the language you speak.")
                 }
                 Toggle(isOn: $settings.exactWords) {

@@ -102,10 +102,30 @@ import Testing
         #expect(!turn.done(at: start + 9))
         #expect(turn.done(at: start + 10))
         turn.firstVoice = start + 3
+        turn.pressVoice = start + 3
         turn.lastVoice = start + 8.5
         #expect(!turn.done(at: start + 10))
         #expect(turn.done(at: start + 10.5))
         turn.lastVoice = start + 34.9
         #expect(turn.done(at: start + 35))
+    }
+
+    @Test func aSecondPressInTheSameTurnWaitsForItsOwnTranslation() {
+        let start = Date()
+        var turn = LiveTurn(from: "az", to: "en", started: start)
+        turn.firstVoice = start + 2
+        turn.pressVoice = start + 2
+        turn.lastVoice = start + 4
+        turn.released = start + 3
+        turn.pressVoice = nil
+        turn.released = start + 5
+        #expect(turn.awaiting)
+        #expect(!turn.done(at: start + 7.5))
+        #expect(!turn.done(at: start + 9.9))
+        #expect(turn.done(at: start + 10))
+        turn.pressVoice = start + 8
+        turn.lastVoice = start + 8
+        #expect(!turn.done(at: start + 9.9))
+        #expect(turn.done(at: start + 10))
     }
 }

@@ -354,7 +354,8 @@ final class SpeakEngine {
     var forwardHold: ForwardHold {
         let busy = phase == .listening || phase == .translating || (phase == .speaking && !live)
             || turn?.awaiting == true || playing > 0
-        return ForwardHold(key: keyHeld, turn: busy, paused: !forwardPauses.isEmpty, voiceUntil: voiceQueue.until)
+        return ForwardHold(key: keyHeld, turn: busy, turnOpen: turn != nil, paused: !forwardPauses.isEmpty,
+                           voiceUntil: voiceQueue.voiceUntil)
     }
 
     var forwardOpen: Bool { !forwardHold.holds(at: Date()) }
@@ -1109,16 +1110,18 @@ final class SpeakEngine {
         let loud = LiveInterpreter.loud(pcm)
         let now = Date()
         if voiceQueue.empty(at: now) {
-            guard loud, outputReady(for: Self.streamFormat),
-                  let lead = Self.floats(Data(count: Int(VoiceQueue.lead * Self.streamFormat.sampleRate) * 2)) else { return }
+            guard loud, outputReady(for: Self.streamFormat), let lead = Self.silence(VoiceQueue.lead) else { return }
             voiceQueue.start(at: Date())
             player.scheduleBuffer(lead, completionHandler: nil)
+        } else if loud, forwarder.open, let pad = Self.silence(voiceQueue.padding(at: now)) {
+            player.scheduleBuffer(pad, completionHandler: nil)
+            voiceQueue.add(Double(pad.frameLength) / Self.streamFormat.sampleRate, loud: false)
         }
         guard outputReady(for: Self.streamFormat) else { return }
         player.volume = debugMute ? 0 : 1
         player.scheduleBuffer(voice, completionHandler: nil)
         if !player.isPlaying { player.play() }
-        voiceQueue.add(Double(voice.frameLength) / Self.streamFormat.sampleRate)
+        voiceQueue.add(Double(voice.frameLength) / Self.streamFormat.sampleRate, loud: loud)
         if let url = debugOutputURL {
             if liveFile == nil { liveFile = AudioFileWriter.open(url, format: Self.streamFormat) }
             try? liveFile?.write(from: voice)
@@ -1131,6 +1134,10 @@ final class SpeakEngine {
         if turn?.pressVoice == nil { turn?.pressVoice = now }
         turn?.lastVoice = now
         gateForward()
+    }
+
+    private static func silence(_ seconds: TimeInterval) -> AVAudioPCMBuffer? {
+        floats(Data(count: max(0, Int(seconds * streamFormat.sampleRate)) * 2))
     }
 
     private static func floats(_ pcm: Data) -> AVAudioPCMBuffer? {
@@ -1297,9 +1304,11 @@ final class SpeakEngine {
 
     private func outputChanged() {
         guard let format = outFormat else { return }
+        let changed = Date()
         let playing = player.isPlaying
         out.disconnectNodeOutput(player)
         out.connect(player, to: out.mainMixerNode, format: format)
+        defer { voiceQueue.delay(Date().timeIntervalSince(changed) + 0.05, at: changed) }
         do { try out.start() } catch { debugLog("voice output restart failed: \(error)"); return }
         if playing { player.play() }
         debugLog("voice output: configuration changed, engine restarted (playing=\(playing))")

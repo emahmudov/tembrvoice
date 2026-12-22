@@ -52,13 +52,15 @@ struct ForwardPause: Hashable, Sendable {
 
 struct ForwardHold: Equatable {
     static let tail: TimeInterval = 0.15
+    static let pause: TimeInterval = 1.0
 
     var key = false
     var turn = false
+    var turnOpen = false
     var paused = false
     var voiceUntil = Date.distantPast
 
-    var reopens: Date { voiceUntil.addingTimeInterval(Self.tail) }
+    var reopens: Date { voiceUntil.addingTimeInterval(turnOpen ? Self.pause : Self.tail) }
 
     func holds(at now: Date) -> Bool { key || turn || paused || now < reopens }
 
@@ -75,16 +77,36 @@ struct ForwardHold: Equatable {
 struct VoiceQueue: Equatable {
     static let lead: TimeInterval = 0.3
     private(set) var until = Date.distantPast
+    private(set) var voiceUntil = Date.distantPast
 
     func empty(at now: Date) -> Bool { until < now }
 
-    mutating func start(at now: Date) { until = now.addingTimeInterval(Self.lead) }
+    func padding(at now: Date) -> TimeInterval { max(0, Self.lead - until.timeIntervalSince(now)) }
 
-    mutating func add(_ seconds: TimeInterval) { until += seconds }
+    mutating func start(at now: Date) {
+        until = now.addingTimeInterval(Self.lead)
+        voiceUntil = until
+    }
 
-    mutating func played(at now: Date) { until = max(until, now) }
+    mutating func add(_ seconds: TimeInterval, loud: Bool = true) {
+        until += seconds
+        if loud { voiceUntil = until }
+    }
 
-    mutating func flush() { until = .distantPast }
+    mutating func played(at now: Date) {
+        until = max(until, now)
+        voiceUntil = max(voiceUntil, now)
+    }
+
+    mutating func delay(_ seconds: TimeInterval, at now: Date) {
+        if until > now { until += seconds }
+        if voiceUntil > now { voiceUntil += seconds }
+    }
+
+    mutating func flush() {
+        until = .distantPast
+        voiceUntil = .distantPast
+    }
 }
 
 enum ForwardNotice {

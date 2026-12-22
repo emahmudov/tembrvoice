@@ -393,10 +393,120 @@ import Testing
         #expect(playing.timer(at: now) == now + 1 + ForwardHold.tail)
         #expect(ForwardHold(key: true, voiceUntil: now + 1).timer(at: now) == nil)
         #expect(ForwardHold(voiceUntil: now - 1).timer(at: now) == nil)
+        let open = ForwardHold(turnOpen: true, voiceUntil: now + 1)
+        #expect(open.holds(at: now + 1 + ForwardHold.pause - 0.001))
+        #expect(!open.holds(at: now + 1 + ForwardHold.pause))
+        #expect(open.timer(at: now) == now + 1 + ForwardHold.pause)
     }
 
     private func held(_ turn: LiveTurn?, _ queue: VoiceQueue, at now: Date) -> Bool {
-        ForwardHold(turn: turn?.awaiting == true, voiceUntil: queue.until).holds(at: now)
+        ForwardHold(turn: turn?.awaiting == true, turnOpen: turn != nil, voiceUntil: queue.voiceUntil).holds(at: now)
+    }
+
+    private struct Played {
+        var back: Date?
+        var voiceEnd = Date.distantPast
+        var done: Date?
+        var through: [Date] = []
+        var leads: [TimeInterval] = []
+    }
+
+    private func play(_ chunks: String, firstAt: Double, release: Double, at t0: Date) -> Played {
+        var played = Played()
+        var turn: LiveTurn? = LiveTurn(from: "az", to: "en", started: t0)
+        var queue = VoiceQueue()
+        var next = 0
+        let arrivals = Array(chunks).enumerated().map { (at: t0 + firstAt + Double($0.offset) * 0.25, loud: $0.element == "L") }
+        func hold(at now: Date) -> ForwardHold {
+            let listening = now < t0 + release + 0.25
+            return ForwardHold(key: now < t0 + release, turn: listening || turn?.awaiting == true, turnOpen: turn != nil,
+                               voiceUntil: queue.voiceUntil)
+        }
+        var step = 0
+        while step < 4_000 {
+            let now = t0 + Double(step) * 0.01
+            step += 1
+            while turn != nil, next < arrivals.count, arrivals[next].at <= now {
+                let chunk = arrivals[next]
+                next += 1
+                if queue.empty(at: chunk.at) {
+                    guard chunk.loud else { continue }
+                    queue.start(at: chunk.at)
+                    played.leads.append(queue.until.timeIntervalSince(chunk.at))
+                } else if chunk.loud, !hold(at: chunk.at).holds(at: chunk.at) {
+                    played.through.append(chunk.at)
+                    queue.add(queue.padding(at: chunk.at), loud: false)
+                    played.leads.append(queue.until.timeIntervalSince(chunk.at))
+                }
+                queue.add(0.25, loud: chunk.loud)
+                guard chunk.loud else { continue }
+                if turn?.firstVoice == nil { turn?.firstVoice = chunk.at }
+                if turn?.pressVoice == nil { turn?.pressVoice = chunk.at }
+                turn?.lastVoice = chunk.at
+            }
+            if now >= t0 + release + 0.25, turn?.released == nil { turn?.released = t0 + release }
+            if step % 10 == 0, let t = turn, t.done(at: now) {
+                turn = nil
+                played.done = now
+            }
+            let open = !hold(at: now).holds(at: now)
+            if open, played.back == nil { played.back = now } else if !open { played.back = nil }
+            if played.done != nil, open { break }
+        }
+        played.voiceEnd = queue.voiceUntil
+        return played
+    }
+
+    @Test func yourVoiceComesBackASecondAfterTheTranslationNotOnTheTurnTimer() throws {
+        let t0 = Date(timeIntervalSinceReferenceDate: 30_000)
+        let chunks = String(repeating: ".", count: 8) + String(repeating: "L", count: 22) + String(repeating: ".", count: 12)
+        let played = play(chunks, firstAt: 1.9, release: 6, at: t0)
+        let back = try #require(played.back)
+        let done = try #require(played.done)
+        #expect(played.through.isEmpty)
+        #expect(abs(back.timeIntervalSince(played.voiceEnd) - ForwardHold.pause) < 0.02)
+        #expect(back < done)
+        #expect(played.leads.count == 1 && played.leads.allSatisfy { $0 >= VoiceQueue.lead - 0.001 })
+    }
+
+    @Test func aPauseInsideOneTranslationKeepsYourVoiceHeld() throws {
+        let t0 = Date(timeIntervalSinceReferenceDate: 40_000)
+        for quiet in [1, 2, 3, 4, 5] {
+            let chunks = "...." + String(repeating: "L", count: 16) + String(repeating: ".", count: quiet) + "LLLLLL" + String(repeating: ".", count: 12)
+            let played = play(chunks, firstAt: 1.9, release: 4.5, at: t0)
+            #expect(played.through.isEmpty, "\(quiet) quiet chunks")
+            let back = try #require(played.back)
+            #expect(abs(back.timeIntervalSince(played.voiceEnd) - ForwardHold.pause) < 0.02, "\(quiet) quiet chunks")
+        }
+    }
+
+    @Test func aLongerPauseLetsYourVoiceThroughButNeverOverTheTranslation() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 50_000)
+        let chunks = "...." + String(repeating: "L", count: 16) + String(repeating: ".", count: 6) + "LLLLLL" + String(repeating: ".", count: 12)
+        let played = play(chunks, firstAt: 1.9, release: 4.5, at: t0)
+        #expect(played.through.count == 1)
+        #expect(played.leads.count == 2 && played.leads.allSatisfy { $0 >= VoiceQueue.lead - 0.001 })
+        var queue = VoiceQueue()
+        queue.start(at: t0)
+        queue.add(0.25, loud: false)
+        #expect(abs(queue.padding(at: t0 + 0.5) - 0.25) < 1e-9)
+        #expect(queue.padding(at: t0) == 0)
+    }
+
+    @Test func aRestartedOutputMovesWhatIsStillQueued() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 60_000)
+        var queue = VoiceQueue()
+        queue.start(at: t0)
+        queue.add(1)
+        queue.add(0.5, loud: false)
+        queue.delay(0.2, at: t0 + 1)
+        #expect(queue.voiceUntil == t0 + VoiceQueue.lead + 1 + 0.2)
+        #expect(queue.until == t0 + VoiceQueue.lead + 1.5 + 0.2)
+        queue.delay(0.2, at: t0 + 10)
+        #expect(queue.until == t0 + VoiceQueue.lead + 1.5 + 0.2)
+        var empty = VoiceQueue()
+        empty.delay(1, at: t0)
+        #expect(empty.until == .distantPast)
     }
 
     @Test func aBurstAfterTheReleaseKeepsYourVoiceHeldUntilItHasPlayed() {
@@ -419,7 +529,7 @@ import Testing
         #expect(!held(nil, queue, at: played + ForwardHold.tail + 0.01))
     }
 
-    @Test func aTranslationAtSpeakingPaceGivesYourVoiceBackRightAfterItEnds() {
+    @Test func aTranslationAtSpeakingPaceGivesYourVoiceBackSoonAfterItEnds() {
         let t0 = Date(timeIntervalSinceReferenceDate: 10_000)
         var turn = LiveTurn(from: "az", to: "en")
         var queue = VoiceQueue()
@@ -433,11 +543,12 @@ import Testing
             turn.lastVoice = at
             at += 0.1
         }
-        let played = queue.until
+        let played = queue.voiceUntil
         #expect(played > t0 + 1)
-        #expect(held(turn, queue, at: played + ForwardHold.tail - 0.01))
-        #expect(!held(turn, queue, at: played + ForwardHold.tail + 0.01))
-        #expect(!turn.done(at: played + ForwardHold.tail + 0.01))
+        #expect(held(turn, queue, at: played + ForwardHold.pause - 0.01))
+        #expect(!held(turn, queue, at: played + ForwardHold.pause + 0.01))
+        #expect(!turn.done(at: played + ForwardHold.pause + 0.01))
+        #expect(!held(nil, queue, at: played + ForwardHold.tail + 0.01))
     }
 
     @Test func aLateChunkHoldsYourVoiceAgainBeforeItPlays() {
@@ -448,7 +559,7 @@ import Testing
         queue.start(at: t0)
         queue.add(0.5)
         turn.pressVoice = t0
-        let late = queue.until + ForwardHold.tail + 0.4
+        let late = queue.until + ForwardHold.pause + 0.4
         #expect(!held(turn, queue, at: late))
         #expect(queue.empty(at: late))
         queue.start(at: late)

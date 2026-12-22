@@ -351,6 +351,6 @@ struct LiveTurn {
     func done(at now: Date) -> Bool {
         guard let released else { return false }
         let silent = now.timeIntervalSince(max(released, lastVoice ?? released))
-        return silent >= (firstVoice == nil ? Self.patience : Self.quiet) || now.timeIntervalSince(released) >= Self.limit
+        return silent >= (pressVoice == nil ? Self.patience : Self.quiet) || now.timeIntervalSince(released) >= Self.limit
     }
 }

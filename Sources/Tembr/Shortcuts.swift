@@ -191,6 +191,7 @@ final class SoloKey {
     var onUp: (() -> Void)?
     var onCancel: (() -> Void)?
     var keyCode = kVK_RightOption
+    private(set) var cancelKey: Int?
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -239,7 +240,7 @@ final class SoloKey {
     }
 
     func stop() {
-        if active { active = false; onCancel?() }
+        if active { active = false; cancelKey = nil; onCancel?() }
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         tap = nil
@@ -255,11 +256,11 @@ final class SoloKey {
             switch SoloKey.change(key: keyCode, code: code, flags: event.flags.rawValue, active: active) {
             case .down: active = true; onDown?()
             case .up: active = false; onUp?()
-            case .cancel: active = false; onCancel?()
+            case .cancel: active = false; cancelKey = code; onCancel?()
             case .none: break
             }
         case .keyDown:
-            if active { active = false; onCancel?() }
+            if active { active = false; cancelKey = Int(event.getIntegerValueField(.keyboardEventKeycode)); onCancel?() }
         default:
             break
         }

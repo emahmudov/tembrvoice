@@ -229,6 +229,7 @@ struct FirstRunView: View {
                     .font(.system(size: 24, weight: .semibold))
                 if !skippedTest || tester.result != nil { SoundTest(model: model, tester: tester, autoStart: !rendering).padding(.top, 14) }
                 lastStep.padding(.top, 12)
+                DictationSetupNote(model: model, settings: model.dictation.settings).padding(.top, 14)
             } else {
                 Text("Try it with one sentence").font(.system(size: 24, weight: .semibold))
                 SoundTest(model: model, tester: tester, autoStart: !rendering).padding(.top, 18)

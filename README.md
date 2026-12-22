@@ -21,6 +21,7 @@ Status: beta (0.1.0). Download the app from the Releases page; the beta is not n
 
 - Hold the talk key and speak your own language. The other side of the call hears the translation, spoken in a voice like yours. The app sends it into the meeting app through a virtual microphone (BlackHole 2ch), which it can install for you. Pick BlackHole 2ch as the call's microphone once: while you are not holding the key, Tembr passes your own voice through it, so the other side always hears you.
 - While the other side talks, the app shows live subtitles in your language. Either Google listens (all 77 languages, with your key) or this Mac does (nothing leaves it, fewer languages). A call's text is kept only if you choose a folder for it or turn on meeting recordings.
+- Dictation, off until you turn it on in Settings: hold the dictation key (fn unless you pick another), speak any language, let go, and clean text appears at the cursor in whatever app you are in. Google writes it down with your word list as hints; Tembr pastes it and gives your clipboard back. It can also write the text in another language. Nothing from dictation is saved; only the last one stays in memory for Paste last dictation.
 
 ## Requirements
 
@@ -36,6 +37,8 @@ scripts/test.sh           # unit tests
 python3 scripts/lint.py   # comments, scripts and compiler warnings against scripts/lint-baseline.txt
 python3 scripts/strings.py
 ```
+
+`scripts/live-check.sh` checks dictation against Google with your own recordings: it streams each recorded sentence the way a held key would and prints words wrong per 100, term hits, seconds from release to text, the delay of writing in another language, and whether cleanup keeps the meaning. It reads the Google key from the Keychain item `dictation-google` and the recordings from outside the repo (`scripts/live-check.sh --help` lists the settings); without `TEMBR_LIVE=1` these tests are skipped.
 
 If the Xcode licence is not accepted on the Mac, build against the Command Line Tools SDK, and run `scripts/test.sh` again if the first run after a build reports that the `TestingMacros` plugin was not found:
 

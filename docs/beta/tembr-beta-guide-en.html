@@ -106,6 +106,14 @@ footer{color:var(--text2);font-size:13.5px;margin-top:28px;text-align:center}
 <li><span class="ui">This Mac</span> keeps everything on your Mac. It is less accurate, knows fewer languages, and needs Apple silicon and macOS 26 or later.</li>
 </ul>
 <p>To keep the text of your calls, click <span class="ui">Not saved</span> under Subtitles and choose a folder. Each call is then saved there as a text file with both sides and the translation. Make one folder per project and pick it before a call.</p>
+<h3>Dictation: type by voice in any app</h3>
+<p>Tembr can also type what you say into any app: a message, an email, a document or a search box. Dictation is off until you turn it on in the panel or in <span class="ui">Settings › Dictation</span>.</p>
+<ol>
+<li>Turn on <span class="ui">Dictation</span>. macOS asks you to allow Tembr under <span class="ui">Privacy &amp; Security</span>: the setting is called Accessibility up to macOS 26, Device Control and Data Access in macOS 27.0 to 27.2, and System &amp; App Protection Override from macOS 27.3. Tembr uses it only to put your words where your cursor is. Until you allow it, Tembr copies the text and you paste it with <kbd>⌘</kbd> <kbd>V</kbd>.</li>
+<li>Click where the text should go, hold <kbd>fn</kbd>, speak in any language, and let go. The text appears about half a second later. A quick tap does nothing, and <kbd>esc</kbd> stops without typing anything.</li>
+<li>If <kbd>fn</kbd> also opens emoji or switches the input source, set <span class="ui">Press 🌐 key to</span> to <span class="ui">Do Nothing</span> in System Settings › Keyboard, or pick another key in Settings › Dictation. The dictation key can't be the key you hold to speak in calls.</li>
+<li>Tembr adds punctuation and leaves out ums and the words you take back. Turn on <span class="ui">Keep my exact words</span> to get every word as you said it, and use <span class="ui">Write in</span> to speak one language and get the text in another.</li>
+</ol>
 </section>
 
 <section>
@@ -117,6 +125,7 @@ footer{color:var(--text2);font-size:13.5px;margin-top:28px;text-align:center}
 <li>Tembr notices that a call has ended in Zoom, Microsoft Teams, Webex and a few other call apps and then turns subtitles off. After a call in a browser, FaceTime or another app, turn them off yourself.</li>
 <li>Tembr keeps nothing from a call unless you ask it to. When subtitles stop, it removes the call's text, unless you chose a folder to save transcripts in.</li>
 <li>Tembr does not record the sound of your calls. The setting <span class="ui">Record meeting audio</span> is off unless you turn it on.</li>
+<li>While you hold the dictation key, your voice also goes straight to Google with your key, to be written down. Tembr saves no dictation: the text goes where your cursor is, and only the last one stays in memory for <span class="ui">Paste last dictation</span> until Tembr quits. To paste, Tembr puts the text on the clipboard for a moment and then gives your own clipboard back.</li>
 <li>A technical log stays on your Mac in <code>~/Library/Logs/Tembr</code> and is not sent anywhere. If something goes wrong, <span class="ui">Help › Copy Diagnostic Report</span> copies a short summary you can send us.</li>
 </ul>
 </section>

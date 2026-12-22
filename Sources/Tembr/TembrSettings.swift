@@ -24,6 +24,7 @@ struct TembrSettingsView: View {
             words
             transcripts
             key
+            DictationSection(dictation: model.dictation, settings: model.dictation.settings) { HoldKeyField(model: model, role: .dictation) }
             privacy
             general
         }
@@ -491,6 +492,7 @@ struct FlowRows: Layout {
 
 struct HoldKeyField: View {
     @ObservedObject var model: AppModel
+    var role: AppModel.ShortcutRole = .talk
     var alignment: HorizontalAlignment = .trailing
     @State private var recording = false
     @State private var error: String?
@@ -507,8 +509,8 @@ struct HoldKeyField: View {
                         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 1.5))
                     Button("Cancel") { stop() }
                 } else {
-                    KeyHint(text: model.settings.talkKey.display)
-                    if !model.settings.talkKey.isRightOption {
+                    KeyHint(text: current.display)
+                    if role == .talk && !current.isRightOption {
                         Button("Use right ⌥") { error = model.setShortcut(.rightOption, for: .talk) }
                     }
                     Button("Change…") { start() }
@@ -516,15 +518,20 @@ struct HoldKeyField: View {
             }
             if let error {
                 Text(error).font(.system(size: 11.5)).foregroundStyle(Tone.alert)
-            } else if model.settings.talkKey == Shortcut(keyCode: kVK_Function, modifiers: 0) {
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 360, alignment: .leading)
+            } else if current == Shortcut(keyCode: kVK_Function, modifiers: 0) && FnKey.hasSystemAction {
                 Text("If fn opens emoji or switches the input source, set “Press 🌐 key to” to “Do Nothing” in System Settings › Keyboard.")
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 360, alignment: .leading)
+                Button("Open Keyboard Settings") { model.openDictationSettings() }
+                    .buttonStyle(.link).font(.system(size: 11.5))
             }
         }
         .onDisappear { stop() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in stop() }
     }
+
+    private var current: Shortcut { role == .dictation ? model.dictation.settings.key : model.settings.talkKey }
 
     private func start() {
         error = nil
@@ -566,7 +573,7 @@ struct HoldKeyField: View {
     }
 
     private func commit(_ s: Shortcut) {
-        error = model.setShortcut(s, for: .talk)
+        error = model.setShortcut(s, for: role)
         stop()
     }
 }

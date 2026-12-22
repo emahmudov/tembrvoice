@@ -29,6 +29,7 @@ final class AppModel: ObservableObject {
     private var liveMain = (src: "", dst: "", at: Date.distantPast)
     private var liveRoom = (src: "", dst: "", at: Date.distantPast)
     lazy var speakTester = SpeakTester(speak: speak, ling: ling, settings: settings)
+    lazy var dictation = Dictation(settings: DictationSettings(talkKey: settings.talkKey))
     @Published var lastSpeakLatency: Double? = UserDefaults.standard.object(forKey: "lastSpeakLatency") as? Double {
         didSet { UserDefaults.standard.set(lastSpeakLatency, forKey: "lastSpeakLatency") }
     }
@@ -363,7 +364,12 @@ final class AppModel: ObservableObject {
         }
 
         let began: () -> Void = { [weak self] in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.speak.pressBegan() } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard self?.dictation.holding != true else { return }
+                    self?.speak.pressBegan()
+                }
+            }
         }
         let ended: () -> Void = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.speak.pressEnded() } }
@@ -438,6 +444,7 @@ final class AppModel: ObservableObject {
 
     func launch() async {
         tidyCallTexts()
+        setUpDictation()
         await Recognition.loadLocales()
         refreshMacPair()
         await listen.refreshInstalledLocales()
@@ -996,7 +1003,7 @@ final class AppModel: ObservableObject {
 
     // MARK: Shortcuts
 
-    enum ShortcutRole { case talk, toggle }
+    enum ShortcutRole { case talk, toggle, dictation }
 
     func applyTalkKey() {
         talkCombo.unregister()
@@ -1038,9 +1045,18 @@ final class AppModel: ObservableObject {
         shortcutsSuspended = on
         applyTalkKey()
         applyToggleKey()
+        dictation.suspend(on)
     }
 
     func setShortcut(_ s: Shortcut, for role: ShortcutRole) -> String? {
+        if role == .dictation {
+            let refusal = dictation.setKey(s)
+            objectWillChange.send()
+            return refusal
+        }
+        if role == .talk, let refusal = DictationKeys.talkRefusal(s, dictation: dictation.settings.key, dictationOn: dictation.settings.enabled) {
+            return refusal
+        }
         if role == .toggle && s.isSolo { return L("右 ⌥ 只能用于“按住说话”") }
         if let p = s.typingProblem { return p }
         let other = role == .talk ? settings.toggleKey : settings.talkKey
@@ -1057,8 +1073,11 @@ final class AppModel: ObservableObject {
         case .talk:
             settings.talkKey = s
             if s.isSolo && settings.speakEnabled && !SoloKey.allowed { SoloKey.requestAccess() }
+            dictation.talkKeyChanged(to: s)
         case .toggle:
             settings.toggleKey = s
+        case .dictation:
+            break
         }
         applyTalkKey()
         applyToggleKey()
@@ -2337,6 +2356,7 @@ final class AppModel: ObservableObject {
                   let p = RichCopy.picture(f, caption: s.displayTitle) else { return debugFail("fishboneRender: no fishbone", code: "not_found") }
             try? p.png.write(to: URL(fileURLWithPath: kv[1]))
             debugLog("fishboneRender: \(p.png.count) bytes")
+        case let name where name.hasPrefix("dictat"): dictationDebug(name, arg)
         default: debugFail("unknown debug command: \(parts.first ?? "")", code: "unknown_command")
         }
     }
@@ -2372,6 +2392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         model.openSettingsWindow = { [weak self] in self?.showSettingsWindow() }
         model.showPanel = { [weak self] in self?.togglePopover() }
         model.openPanel = { [weak self] in if self?.popover.isShown == false { self?.togglePopover() } }
+        model.dictation.closePanel = { [weak self] in self?.popover.performClose(nil) }
         model.openOnboarding = { [weak self] in self?.showOnboarding() }
         runningObserver = model.objectWillChange.merge(with: model.settings.objectWillChange)
             .receive(on: RunLoop.main)

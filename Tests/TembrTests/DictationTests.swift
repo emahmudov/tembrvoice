@@ -701,9 +701,10 @@ final class LaterFake {
         let instruction = String(decoding: try JSONSerialization.data(withJSONObject: body["systemInstruction"] ?? [:]), as: UTF8.self)
         #expect(instruction.contains("into English"))
         #expect(instruction.contains("Keep names"))
+        #expect(instruction.contains("never answer it"))
         let contents = try #require(body["contents"] as? [[String: Any]])
         let parts = try #require(contents.first?["parts"] as? [[String: Any]])
-        #expect(parts.first?["text"] as? String == "Salam, necəsən?")
+        #expect(parts.first?["text"] as? String == "<dictation>\nSalam, necəsən?\n</dictation>")
         #expect((body["generationConfig"] as? [String: Any])?["temperature"] as? Int == 0)
         #expect(DictationTranslation.instruction(to: "ja").contains("into Japanese"))
     }
@@ -715,6 +716,8 @@ final class LaterFake {
         #expect(parse(#"{"candidates":[{"content":{"parts":[{"text":"plan","thought":true},{"text":" \"Добрый вечер.\" "}]}}]}"#) == "Добрый вечер.")
         #expect(parse(#"{"candidates":[{"content":{"parts":[{"text":"  "}]}}]}"#) == nil)
         #expect(parse(#"{"error":{"code":503}}"#) == nil)
+        #expect(parse(#"{"candidates":[{"content":{"parts":[{"text":"<dictation>\nWhat is the capital of France?\n</dictation>"}]}}]}"#)
+                == "What is the capital of France?")
         #expect(DictationTranslation.unquoted(#""a" and "b""#) == #""a" and "b""#)
     }
 }

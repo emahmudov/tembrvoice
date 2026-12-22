@@ -469,7 +469,8 @@ final class DictationRig {
                                                       attributes: [.font: font])
             return Int((box.height / line).rounded())
         }
-        let reasons = [InsertPlan.KeepReason.noPermission, .nothingFocused, .notText, .moved, .secureInput, .notTaken, .heldTooLong, .remote, .notFront]
+        let reasons = [InsertPlan.KeepReason.noPermission, .nothingFocused, .notText, .moved, .noAnswer, .secureInput, .notTaken, .heldTooLong, .remote,
+                       .notFront]
         var notices: [String] = []
         for pane in ["Accessibility", "Device Control and Data Access", "System & App Protection Override"] {
             notices += reasons.map { Dictation.copiedMessage($0, pane: pane) }
@@ -590,12 +591,16 @@ final class DictationRig {
         await rig.hold()
         await rig.release()
         #expect(rig.focus.woke.isEmpty)
+        let later = LaterFake()
+        later.attach(rig.dictation.inserter)
         await rig.answer("On my way.")
         #expect(rig.board.pastes == 1)
+        #expect(rig.focus.woke.isEmpty)
+        rig.board.appReads()
         #expect(rig.focus.woke == [910])
     }
 
-    @Test func aSlowReadInSlackAfterTheReleaseStillPastes() async {
+    @Test func aSlowReadInSlackAfterTheReleasePastesOnlyIntoTheSameChannel() async {
         var slack = DictationRig.field(pid: 920, app: "com.tinyspeck.slackmacgap")
         slack.electron = true
         slack.element = FocusElement(raw: AXUIElementCreateApplication(9201))
@@ -603,15 +608,30 @@ final class DictationRig {
         let rig = DictationRig(field: slack)
         await rig.hold()
         await rig.release()
-        rig.focus.focused = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 920, electron: true, stalled: true)
+        rig.focus.focused = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 920, electron: true, window: "general (Channel) - Acme - Slack", stalled: true)
         await rig.answer("On my way.")
         #expect(rig.board.pastes == 1)
         #expect(rig.notice != Dictation.copiedMessage(.moved))
 
-        rig.focus.focused = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 920, electron: true)
+        rig.focus.focused = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 920, electron: true, stalled: true, windowStalled: true)
         await rig.hold()
         await rig.release()
         await rig.answer("Still here.")
+        #expect(rig.board.pastes == 1)
+        #expect(rig.notice == Dictation.copiedMessage(.noAnswer))
+        #expect(rig.board.text == "Still here.")
+
+        rig.focus.focused = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 920, electron: true, window: "random (Channel) - Acme - Slack", stalled: true)
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Back soon.")
+        #expect(rig.board.pastes == 1)
+        #expect(rig.notice == Dictation.copiedMessage(.moved))
+
+        rig.focus.focused = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 920, electron: true)
+        await rig.hold()
+        await rig.release()
+        await rig.answer("Still there.")
         #expect(rig.board.pastes == 1)
         #expect(rig.notice == Dictation.copiedMessage(.moved))
     }

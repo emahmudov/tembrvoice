@@ -658,23 +658,23 @@ final class LaterFake {
         var field = field(pid: 501)
         field.element = FocusElement(raw: AXUIElementCreateApplication(601))
         let webView = FocusTarget(pid: 501, element: FocusElement(raw: AXUIElementCreateApplication(602)), text: false)
-        #expect(!webView.differs(from: field.target))
+        #expect(webView.change(to: field.target) == .same)
         #expect(InsertPlanner.plan(field, trusted: true, expected: webView) == .accessibility)
 
         var other = field
         other.element = FocusElement(raw: AXUIElementCreateApplication(603))
-        #expect(field.target.differs(from: other.target))
+        #expect(field.target.change(to: other.target) == .moved)
         #expect(InsertPlanner.plan(other, trusted: true, expected: field.target) == .keepReady(.moved))
 
         var canvas = FocusSnapshot(app: "com.apple.Notes", role: "AXGroup", pid: 501)
         canvas.element = FocusElement(raw: AXUIElementCreateApplication(604))
-        #expect(field.target.differs(from: canvas.target))
+        #expect(field.target.change(to: canvas.target) == .moved)
         #expect(InsertPlanner.plan(canvas, trusted: true, expected: field.target) == .keepReady(.moved))
-        #expect(!webView.differs(from: canvas.target))
+        #expect(webView.change(to: canvas.target) == .same)
 
         var nothing = field
         nothing.element = nil
-        #expect(!field.target.differs(from: nothing.target))
+        #expect(field.target.change(to: nothing.target) == .same)
 
         var elsewhere = other
         elsewhere.pid = 777
@@ -690,28 +690,28 @@ final class LaterFake {
         slack.window = "general (Channel) - Acme - Slack"
         var sameBox = slack
         sameBox.role = "AXTextArea"
-        #expect(!slack.target.differs(from: sameBox.target))
+        #expect(slack.target.change(to: sameBox.target) == .same)
 
         var otherChannel = slack
         otherChannel.window = "random (Channel) - Acme - Slack"
-        #expect(slack.target.differs(from: otherChannel.target))
+        #expect(slack.target.change(to: otherChannel.target) == .moved)
         #expect(InsertPlanner.plan(otherChannel, trusted: true, expected: slack.target) == .keepReady(.moved))
 
         var lost = slack
         lost.element = nil
-        #expect(slack.target.differs(from: lost.target))
+        #expect(slack.target.change(to: lost.target) == .moved)
 
         var noTree = FocusSnapshot(app: "com.tinyspeck.slackmacgap", role: "AXWindow", pid: 640, electron: true, window: "general (Channel) - Acme - Slack")
         noTree.element = FocusElement(raw: AXUIElementCreateApplication(642))
         var noTreeLater = noTree
         noTreeLater.element = nil
-        #expect(!noTree.target.differs(from: noTreeLater.target))
+        #expect(noTree.target.change(to: noTreeLater.target) == .same)
         noTreeLater.window = "random (Channel) - Acme - Slack"
-        #expect(noTree.target.differs(from: noTreeLater.target))
+        #expect(noTree.target.change(to: noTreeLater.target) == .moved)
 
         var unread = slack
         unread.window = "* general (Channel) - Acme - Slack"
-        #expect(!slack.target.differs(from: unread.target))
+        #expect(slack.target.change(to: unread.target) == .same)
         #expect(InsertPlanner.windowName("● main.swift — tembr") == "main.swift — tembr")
         #expect(InsertPlanner.windowName("(3) * Inbox") == "Inbox")
         #expect(InsertPlanner.windowName("[12+] Notes") == "Notes")
@@ -720,22 +720,26 @@ final class LaterFake {
         notes.window = "Groceries"
         var renamed = notes
         renamed.window = "Groceries — Edited"
-        #expect(!notes.target.differs(from: renamed.target))
+        #expect(notes.target.change(to: renamed.target) == .same)
     }
 
-    @Test func aSlowReadInAnElectronAppIsNotAMove() {
+    @Test func aSlowReadInTheSameElectronWindowIsNotAMove() {
         var slack = field(app: "com.tinyspeck.slackmacgap", pid: 640)
         slack.electron = true
         slack.element = FocusElement(raw: AXUIElementCreateApplication(641))
         slack.window = "general (Channel) - Acme - Slack"
-        let busy = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 640, electron: true, stalled: true)
-        #expect(!slack.target.differs(from: busy.target))
+        let busy = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 640, electron: true, window: "general (Channel) - Acme - Slack", stalled: true)
+        #expect(slack.target.change(to: busy.target) == .same)
         #expect(InsertPlanner.plan(busy, trusted: true, expected: slack.target) == .paste)
 
         var gone = busy
         gone.stalled = false
-        #expect(slack.target.differs(from: gone.target))
+        gone.window = nil
+        #expect(slack.target.change(to: gone.target) == .moved)
         #expect(InsertPlanner.plan(gone, trusted: true, expected: slack.target) == .keepReady(.moved))
+        var lost = busy
+        lost.stalled = false
+        #expect(slack.target.change(to: lost.target) == .moved)
 
         var elsewhere = busy
         elsewhere.pid = 777
@@ -758,6 +762,52 @@ final class LaterFake {
         #expect(board.text == "the user's own copy")
     }
 
+    @Test func inElectronAppsTheTextIsPastedOnlyWhenTheWindowTitleIsTheSame() {
+        var slack = field(app: "com.tinyspeck.slackmacgap", pid: 640)
+        slack.electron = true
+        slack.element = FocusElement(raw: AXUIElementCreateApplication(641))
+        slack.window = "Anna (DM) - Acme - Slack"
+        let released = slack.target
+
+        let noTitle = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 640, electron: true, stalled: true, windowStalled: true)
+        #expect(noTitle.target.windowStalled)
+        #expect(released.change(to: noTitle.target) == .unknown)
+        #expect(InsertPlanner.plan(noTitle, trusted: true, expected: released) == .keepReady(.noAnswer))
+
+        let general = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 640, electron: true, window: "general (Channel) - Acme - Slack", stalled: true)
+        #expect(released.change(to: general.target) == .moved)
+        #expect(InsertPlanner.plan(general, trusted: true, expected: released) == .keepReady(.moved))
+
+        let closed = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 640, electron: true, stalled: true)
+        #expect(InsertPlanner.plan(closed, trusted: true, expected: released) == .keepReady(.moved))
+
+        let sameDM = FocusSnapshot(app: "com.tinyspeck.slackmacgap", pid: 640, electron: true, window: "Anna (DM) - Acme - Slack", stalled: true)
+        #expect(InsertPlanner.plan(sameDM, trusted: true, expected: released) == .paste)
+        var unreadAtRelease = released
+        unreadAtRelease.window = nil
+        unreadAtRelease.windowStalled = true
+        #expect(unreadAtRelease.change(to: sameDM.target) == .unknown)
+        #expect(InsertPlanner.plan(sameDM, trusted: true, expected: unreadAtRelease) == .keepReady(.noAnswer))
+
+        let untitled = FocusSnapshot(app: "com.figma.Desktop", role: "AXGroup", pid: 660, electron: true)
+        #expect(untitled.target.change(to: untitled.target) == .same)
+        #expect(InsertPlanner.plan(untitled, trusted: true, expected: untitled.target) == .paste)
+        #expect(InsertPlanner.plan(noTitle, trusted: true, expected: FocusTarget(pid: 640)) == .paste)
+        var notes = field(pid: 650)
+        notes.windowStalled = true
+        #expect(field(pid: 650).target.change(to: notes.target) == .same)
+        var elsewhere = noTitle
+        elsewhere.pid = 777
+        #expect(InsertPlanner.plan(elsewhere, trusted: true, expected: released) == .keepReady(.moved))
+
+        let board = BoardFake()
+        let focus = FocusFake(noTitle)
+        #expect(run(TextInserter(focus: focus, board: board), "On my way.", expecting: released) == .copied(.noAnswer))
+        #expect(board.pastes == 0 && !board.offered && focus.woke.isEmpty)
+        #expect(board.text == "On my way.")
+        #expect(Dictation.copiedMessage(.noAnswer) == Dictation.copiedMessage(.nothingFocused))
+    }
+
     @Test func onlyTextGoingIntoAnElectronAppTurnsOnItsAccessibility() {
         var canvas = FocusSnapshot(app: "com.figma.Desktop", role: "AXGroup", pid: 660, electron: true)
         #expect(InsertPlanner.wakes(canvas, plan: .paste))
@@ -774,8 +824,19 @@ final class LaterFake {
         #expect(!InsertPlanner.wakes(FocusSnapshot(app: "com.apple.Notes", role: "AXGroup", pid: 661), plan: .paste))
 
         let focus = FocusFake(canvas)
-        _ = run(TextInserter(focus: focus, board: BoardFake()), "Hello.")
+        let board = BoardFake()
+        let inserter = TextInserter(focus: focus, board: board)
+        let later = LaterFake()
+        later.attach(inserter)
+        var outcome: TextInserter.Outcome?
+        inserter.insert("Hello.") { outcome = $0 }
+        #expect(board.pastes == 1 && focus.woke.isEmpty)
+        board.appReads()
+        #expect(outcome == .pasted(kept: false))
         #expect(focus.woke == [660])
+        let ignored = FocusFake(canvas)
+        #expect(run(TextInserter(focus: ignored, board: BoardFake()), "Hello.") == .copied(.notTaken))
+        #expect(ignored.woke.isEmpty)
         let moved = FocusFake(canvas)
         _ = run(TextInserter(focus: moved, board: BoardFake()), "Hello.", expecting: FocusTarget(pid: 999))
         #expect(moved.woke.isEmpty)
@@ -1049,7 +1110,8 @@ final class LaterFake {
     }
 
     @Test func messagesForCopiedTextSayWhatToDo() {
-        for reason in [InsertPlan.KeepReason.noPermission, .nothingFocused, .notText, .moved, .secureInput, .notTaken, .heldTooLong, .remote, .notFront] {
+        for reason in [InsertPlan.KeepReason.noPermission, .nothingFocused, .notText, .moved, .noAnswer, .secureInput, .notTaken, .heldTooLong, .remote,
+                       .notFront] {
             #expect(Dictation.copiedMessage(reason).contains("⌘V"))
             #expect(Dictation.copiedMessage(reason).count <= 120)
         }

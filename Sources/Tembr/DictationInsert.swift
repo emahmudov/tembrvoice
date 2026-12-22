@@ -17,13 +17,19 @@ struct FocusTarget: Equatable {
     var window: String?
     var electron = false
     var stalled = false
+    var windowStalled = false
 
-    func differs(from now: FocusTarget) -> Bool {
-        if let pid, let other = now.pid, pid != other { return true }
-        if electron, let window, let other = now.window, InsertPlanner.windowName(window) != InsertPlanner.windowName(other) { return true }
-        guard text, let element else { return false }
-        guard let other = now.element else { return electron && !now.stalled }
-        return element != other
+    enum Change: Equatable { case same, moved, unknown }
+
+    func change(to now: FocusTarget) -> Change {
+        if let pid, let other = now.pid, pid != other { return .moved }
+        if electron {
+            if windowStalled || now.windowStalled { return .unknown }
+            if window.map(InsertPlanner.windowName) != now.window.map(InsertPlanner.windowName) { return .moved }
+        }
+        guard text, let element else { return .same }
+        guard let other = now.element else { return electron && !now.stalled ? .moved : .same }
+        return element == other ? .same : .moved
     }
 }
 
@@ -46,6 +52,7 @@ struct FocusSnapshot: Equatable {
     var page: String?
     var editor = false
     var stalled = false
+    var windowStalled = false
 
     enum OwnField: Equatable { case none, text, secure }
 
@@ -55,7 +62,7 @@ struct FocusSnapshot: Equatable {
 
     var target: FocusTarget {
         FocusTarget(pid: pid, element: element, text: InsertPlanner.isText(role: role, subrole: subrole), window: window, electron: electron,
-                    stalled: stalled)
+                    stalled: stalled, windowStalled: windowStalled)
     }
 
     var remote: Bool { InsertPlanner.isRemote(app ?? "") || InsertPlanner.remotePages.contains(page ?? "") }
@@ -77,7 +84,7 @@ enum InsertPlan: Equatable {
     case keepReady(KeepReason)
     case refuse
 
-    enum KeepReason: Equatable { case noPermission, nothingFocused, notText, moved, secureInput, notTaken, heldTooLong, remote, notFront }
+    enum KeepReason: Equatable { case noPermission, nothingFocused, notText, moved, noAnswer, secureInput, notTaken, heldTooLong, remote, notFront }
 }
 
 enum InsertPlanner {
@@ -124,7 +131,11 @@ enum InsertPlanner {
     static func plan(_ focus: FocusSnapshot?, trusted: Bool, expected: FocusTarget? = nil) -> InsertPlan {
         guard trusted else { return .keepReady(.noPermission) }
         guard let focus, focus.app != nil || focus.ownApp else { return .keepReady(.nothingFocused) }
-        if let expected, expected.differs(from: focus.target) { return .keepReady(.moved) }
+        switch expected?.change(to: focus.target) {
+        case .moved: return .keepReady(.moved)
+        case .unknown: return .keepReady(.noAnswer)
+        case .same, nil: break
+        }
         if focus.isPassword { return .refuse }
         if focus.secureInput { return .keepReady(.secureInput) }
         if focus.remote { return .keepReady(.remote) }
@@ -246,15 +257,17 @@ final class TextInserter {
         let slow: Bool
         let at: Date
         let before: FocusSnapshot?
+        let wake: pid_t?
         var mine = 0
         var read = false
 
-        init(text: String, saved: [[String: Data]]?, slow: Bool, at: Date, before: FocusSnapshot?) {
+        init(text: String, saved: [[String: Data]]?, slow: Bool, at: Date, before: FocusSnapshot?, wake: pid_t?) {
             self.text = text
             self.saved = saved
             self.slow = slow
             self.at = at
             self.before = before?.length == nil || before?.hiddenInput == true ? nil : before
+            self.wake = wake
         }
     }
 
@@ -282,14 +295,13 @@ final class TextInserter {
         let text = DictationSpacing.adjust(raw, after: snapshot?.before)
         let slow = snapshot?.slowPaste ?? false
         debugLog("dictation: insert plan \(plan) role=\(snapshot?.role ?? "-")\(slow ? " slow" : "")\(snapshot?.hiddenInput == true ? " hidden input" : "")\(snapshot?.stalled == true ? " stalled" : "") \(text.count) chars")
-        if InsertPlanner.wakes(snapshot, plan: plan), let pid = snapshot?.pid { focus.wake(pid) }
         switch plan {
         case .refuse:
             done(.refused)
         case .keepReady(let reason):
             done(keep(raw, reason))
         case .paste:
-            paste(text, slow: slow, before: snapshot, done: done)
+            paste(text, slow: slow, before: snapshot, wake: InsertPlanner.wakes(snapshot, plan: plan) ? snapshot?.pid : nil, done: done)
         case .accessibility:
             guard let snapshot, focus.setSelectedText(text) else { paste(text, slow: slow, before: snapshot, done: done); return }
             let started = epoch
@@ -328,8 +340,8 @@ final class TextInserter {
         return PasteClock.keepable(items) ? items : nil
     }
 
-    private func paste(_ text: String, slow: Bool, before: FocusSnapshot?, done: @escaping @MainActor (Outcome) -> Void) {
-        let run = Paste(text: text, saved: giveBack(), slow: slow, at: clock(), before: before)
+    private func paste(_ text: String, slow: Bool, before: FocusSnapshot?, wake: pid_t? = nil, done: @escaping @MainActor (Outcome) -> Void) {
+        let run = Paste(text: text, saved: giveBack(), slow: slow, at: clock(), before: before, wake: wake)
         current = run
         run.mine = board.offer(text) { [weak self, weak run] in
             guard let self, let run else { return }
@@ -356,6 +368,7 @@ final class TextInserter {
         let after = clock().timeIntervalSince(run.at)
         debugLog(String(format: "dictation: the app took the text %.2f s after ⌘V", after))
         done(.pasted(kept: run.saved == nil))
+        if let pid = run.wake { focus.wake(pid) }
         guard let saved = run.saved else { current = nil; return }
         later(PasteClock.restoreDelay(readAfter: after, slow: run.slow)) { [weak self] in self?.restoreWhenInserted(saved, after: run) }
     }
@@ -418,13 +431,21 @@ final class SystemFocus: FocusSource {
     }
 
     nonisolated static func read(pid: pid_t, kind: Kind) -> FocusTarget {
-        let read = AXRead()
         var t = FocusTarget(pid: pid, electron: kind.electron)
+        if kind.electron {
+            let title = AXRead()
+            t.window = title.windowTitle(pid)
+            guard !title.stalled else {
+                t.windowStalled = true
+                t.stalled = true
+                return t
+            }
+        }
+        let read = AXRead()
         if let el = read.focused() {
             t.element = FocusElement(raw: el)
             t.text = InsertPlanner.isText(role: read.string(el, kAXRoleAttribute), subrole: read.string(el, kAXSubroleAttribute))
         }
-        if kind.electron { t.window = read.windowTitle(pid) }
         t.stalled = read.stalled
         return t
     }
@@ -472,9 +493,18 @@ final class SystemFocus: FocusSource {
         let kind = Self.kind(of: front)
         s.electron = kind.electron
         s.editor = kind.editor
+        if kind.electron {
+            let title = AXRead()
+            s.window = title.windowTitle(front.processIdentifier)
+            guard !title.stalled else {
+                s.windowStalled = true
+                s.stalled = true
+                debugLog("dictation: the app was slow to answer, Tembr doesn't know which window is in front")
+                return s
+            }
+        }
         let read = AXRead()
         guard let el = read.focused() else {
-            if kind.electron { s.window = read.windowTitle(front.processIdentifier) }
             s.stalled = read.stalled
             if read.stalled { debugLog("dictation: the app was slow to answer, Tembr doesn't know where the cursor is") }
             return s
@@ -493,7 +523,6 @@ final class SystemFocus: FocusSource {
         if let sel = now.selection, sel.location > 0 {
             s.before = read.text(el, in: NSRange(location: sel.location - 1, length: 1))
         }
-        if kind.electron { s.window = read.windowTitle(front.processIdentifier) }
         s.stalled = read.stalled
         if read.stalled { debugLog("dictation: the app was slow to answer, Tembr read less about the field") }
         return s

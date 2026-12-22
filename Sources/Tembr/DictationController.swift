@@ -1043,7 +1043,7 @@ final class Dictation: ObservableObject {
     static func copiedMessage(_ reason: InsertPlan.KeepReason, pane: String = PermissionPane.accessibility) -> String {
         switch reason {
         case .noPermission: "Copied: press ⌘V to paste it. To type it for you, allow Tembr in \(pane)."
-        case .nothingFocused, .notText: "Copied: click where it goes and press ⌘V."
+        case .nothingFocused, .notText, .noAnswer: "Copied: click where it goes and press ⌘V."
         case .moved: "You moved to another place, so Tembr didn't type it there. It's copied: click where it goes and press ⌘V."
         case .secureInput: "Secure typing is on here, so Tembr didn't type it. It's copied: press ⌘V where it goes."
         case .notTaken: "If the text didn't appear, it's on your clipboard: click where it goes and press ⌘V."

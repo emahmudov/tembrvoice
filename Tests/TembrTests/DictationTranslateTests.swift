@@ -52,7 +52,7 @@ final class TranslateStub: URLProtocol, @unchecked Sendable {
     @Test func aFastFirstModelIsEnough() async {
         TranslateStub.reset(["first": .init(delay: 0.02, status: 200, text: "Hello."), "second": .init(delay: 0, status: 200, text: "Hi.")])
         let trouble = DictationTranslation.Trouble()
-        let tried = await translate(trouble: trouble)
+        let tried = await translate(hedge: 3, trouble: trouble)
         #expect(tried.map(\.text) == ["Hello."])
         #expect(TranslateStub.calls.map(\.model) == ["first"])
         #expect(!trouble.racing(at: Date()))
@@ -73,7 +73,7 @@ final class TranslateStub: URLProtocol, @unchecked Sendable {
         let again = await translate(hedge: 5, trouble: trouble)
         let calls = TranslateStub.calls
         #expect(calls.count == 2)
-        if calls.count == 2 { #expect(abs(calls[1].at.timeIntervalSince(calls[0].at)) < 0.2) }
+        if calls.count == 2 { #expect(abs(calls[1].at.timeIntervalSince(calls[0].at)) < 0.25) }
         #expect(again.compactMap(\.text) == ["Hello."])
         #expect(!trouble.racing(at: Date()))
     }

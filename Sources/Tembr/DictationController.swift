@@ -198,7 +198,7 @@ final class Dictation: ObservableObject {
     static let quietLevel: Float = 0.003
     static let pasteLastAfter = 0.35
 
-    static func answerLimit(held: Double) -> Double { min(30, 8 + held / 10) }
+    nonisolated static func answerLimit(held: Double) -> Double { min(30, 8 + held / 10) }
 
     let settings: DictationSettings
     let level = DictationLevel()

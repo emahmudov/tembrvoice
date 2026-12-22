@@ -188,7 +188,7 @@ struct DictationBars: View {
 // MARK: - Settings
 
 enum DictationText {
-    static let newLine = "Say “new line” to start a new line."
+    static let newLine = "Say “new line”, in English, Russian or Turkish, to start a new line."
 
     static let clipboard = "Web pages and some apps get the text through your clipboard. To put your own copy back, Tembr must read the clipboard, and macOS asks you first: choose Always Allow for Tembr under Privacy & Security, Paste from Other Apps. Until then, the pasted text replaces what you had copied."
 }
@@ -250,6 +250,7 @@ struct DictationSection<KeyField: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .onAppear { dictation.refresh() }
     }
 
     static var writeLanguages: [Lang] {
@@ -325,6 +326,7 @@ struct DictationPanelLine: View {
         .padding(.top, 12)
         .overlay(alignment: .top) { Divider() }
         .padding(.top, 12)
+        .onAppear { dictation.refresh() }
     }
 
     static func showsRecovery(enabled: Bool, canRetry: Bool, last: Bool) -> Bool { enabled && (canRetry || last) }

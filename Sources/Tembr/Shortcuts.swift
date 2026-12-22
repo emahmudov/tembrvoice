@@ -233,7 +233,6 @@ final class SoloKey {
             return false
         }
         tap = t
-        heardEvent = false
         source = CFMachPortCreateRunLoopSource(nil, t, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: t, enable: true)

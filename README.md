@@ -17,7 +17,7 @@ Speak your own language in any call. Tembr is a macOS menu bar app for calls bet
   <img src="docs/images/panel.png" alt="The menu bar panel: English and Spanish" width="340">
 </p>
 
-Status: beta (0.1.0). Download the app from the Releases page; the beta is not notarized yet, so macOS asks you to allow it once in System Settings › Privacy & Security.
+Status: beta (0.2.0). Download the app from the Releases page; the beta is not notarized yet, so macOS asks you to allow it once in System Settings › Privacy & Security. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 - Hold the talk key and speak your own language. The other side of the call hears the translation, spoken in the voice you choose. The app sends it into the meeting app through a virtual microphone (BlackHole 2ch), which it can install for you. Pick BlackHole 2ch as the call's microphone once: while you hold the key, the other side hears the translation instead of your voice, and about a second after the translation ends Tembr passes your own voice through again, so they hear you between translations. Settings › Microphones can turn this off.
 - While the other side talks, the app shows live subtitles in your language. Either Google listens (all 77 languages, with your key) or this Mac does (nothing leaves it, fewer languages). A call's text is kept only if you choose a folder for it or turn on meeting recordings; while subtitles run, Tembr keeps it in its own folder in your Library so a crash loses nothing, and removes it when they stop.

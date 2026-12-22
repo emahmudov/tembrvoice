@@ -24,7 +24,7 @@ enum InterpretIssue: Equatable {
         case .noKey: "Tembr needs it to translate what you say."
         case .micDenied: "Allow it in System Settings, under Privacy & Security, Microphone."
         case .keyPermission: "Turn on Tembr under Privacy & Security, Input Monitoring."
-        case .noVirtualMic: "Your call app hears the translation through it."
+        case .noVirtualMic: "Your call app hears you and the translation through it."
         case .callApp(_, _, let mic): mic.isEmpty ? "Choose BlackHole 2ch as its microphone." : "It is using \(mic). Choose BlackHole 2ch there."
         }
     }
@@ -67,6 +67,8 @@ extension AppModel {
     }
 
     var hearingApp: String? { callUsers.first { $0.state == .virtualMic }?.name }
+
+    var forwardingApp: String? { forwardingTo.map { $0.isEmpty ? "Your call app" : $0 } }
 
     var targetCode: String { settings.speakTo == "room" ? speak.targetCode : settings.speakTo }
 
@@ -244,7 +246,11 @@ struct TembrPanel: View {
     @ViewBuilder private var subline: some View {
         Group {
             if !settings.speakEnabled {
-                Text("Turn it on to speak with \(TalkKeyName.long(settings.talkKey)).")
+                if let app = model.forwardingApp {
+                    Text("\(app) still hears your own voice. Turn interpreting on to speak with \(TalkKeyName.long(settings.talkKey)).")
+                } else {
+                    Text("Turn it on to speak with \(TalkKeyName.long(settings.talkKey)).")
+                }
             } else if let issue = model.interpretIssue {
                 Text(issue.detail)
             } else {
@@ -252,9 +258,10 @@ struct TembrPanel: View {
                 case .listening: Text("Let go when you finish.")
                 case .translating: Text("They are hearing it in \(Languages.name(of: model.targetCode)).")
                 default:
-                    if let app = model.hearingApp {
+                    if let app = model.forwardingApp ?? model.hearingApp {
                         Label {
-                            Text("\(app) hears the translation")
+                            Text(model.forwardingTo != nil ? "\(app) hears your voice. While you hold the key, it hears the translation."
+                                 : "\(app) hears the translation")
                         } icon: {
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(Tone.ok)
                         }

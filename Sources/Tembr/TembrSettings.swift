@@ -164,7 +164,7 @@ struct TembrSettingsView: View {
             } label: {
                 Label {
                     Text("Your microphone")
-                    Text("Tembr hears you through it while you hold \(TalkKeyName.short(settings.talkKey)).")
+                    Text("Tembr hears you through it while you hold \(TalkKeyName.short(settings.talkKey)), and passes your voice on to calls that use BlackHole 2ch.")
                 } icon: {
                     Image(systemName: "mic").foregroundStyle(Tone.youText)
                 }
@@ -309,7 +309,7 @@ struct TembrSettingsView: View {
         } header: {
             Text("Privacy")
         } footer: {
-            Note("While you hold \(TalkKeyName.short(settings.talkKey)), your voice goes from this Mac to Google for translation. \(subtitlePrivacy) Tembr has no server that receives either.")
+            Note("While you hold \(TalkKeyName.short(settings.talkKey)), your voice goes from this Mac to Google for translation. When you don't, it goes only to your call, through BlackHole 2ch. \(subtitlePrivacy) Tembr has no server that receives either.")
         }
     }
 
@@ -596,22 +596,23 @@ struct CallGuideSheet: View {
         case "us.zoom.xos":
             ["In the meeting, click the arrow next to the microphone button.",
              "Under Select a microphone, click BlackHole 2ch.",
-             "For clearer translation, turn off automatic microphone volume and noise suppression in Zoom's audio settings."]
+             "If the translation sounds unclear, turn off automatic microphone volume and noise suppression in Zoom's audio settings."]
         case _ where Self.browsers.contains(guide.bundleID):
             ["In the meeting page, open the audio settings.",
              "Choose BlackHole 2ch as the microphone."]
         default:
             ["In \(guide.name), open the audio or device settings.",
              "Choose BlackHole 2ch as the microphone.",
-             "For clearer translation, turn off noise suppression there if you can."]
+             "If the translation sounds unclear, turn off noise suppression there."]
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Choose BlackHole 2ch in \(guide.name)").font(.system(size: 15, weight: .semibold))
-            Text(guide.mic.isEmpty ? "\(guide.name) is using another microphone, so the other side hears your own voice instead of the translation."
-                 : "\(guide.name) is using \(guide.mic), so the other side hears your own voice instead of the translation.")
+            Text((guide.mic.isEmpty ? "\(guide.name) is using another microphone, so the other side never hears the translation."
+                  : "\(guide.name) is using \(guide.mic), so the other side never hears the translation.")
+                 + " Choose BlackHole 2ch once: they still hear your own voice, and the translation while you hold the key.")
                 .font(.system(size: 12.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 9) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { i, step in

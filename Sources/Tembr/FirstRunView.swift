@@ -170,7 +170,7 @@ struct FirstRunView: View {
 
     private var virtualMic: some View {
         VStack(alignment: .leading, spacing: 0) {
-            title("Install the virtual microphone", "Call apps can't hear Tembr directly. Tembr plays the translation into a virtual microphone called BlackHole 2ch, and your call app listens to it.")
+            title("Install the virtual microphone", "Call apps can't hear Tembr directly. Tembr sends your voice and the translation into a virtual microphone called BlackHole 2ch, and your call app listens to it.")
             VStack(alignment: .leading, spacing: 12) {
                 if let mic = model.virtualMic {
                     Label {
@@ -205,7 +205,7 @@ struct FirstRunView: View {
     @ViewBuilder private var soundTest: some View {
         switch testPart {
         case .mic:
-            title("Let Tembr hear you", "Tembr listens to your microphone only while you hold \(TalkKeyName.long(settings.talkKey)).")
+            title("Let Tembr hear you", "Tembr listens to your microphone while you hold \(TalkKeyName.long(settings.talkKey)), and during calls that use BlackHole 2ch, to pass your voice on.")
             permissionCard(icon: "mic", name: "Microphone",
                            text: model.micStatus == .denied ? "It is turned off. Turn on Tembr under Privacy & Security, Microphone."
                                                             : "macOS will ask you to allow it.")
@@ -261,7 +261,7 @@ struct FirstRunView: View {
             VStack(alignment: .leading, spacing: 4) {
                 (Text("Last step: in your call app, choose ") + Text("BlackHole 2ch").foregroundColor(Tone.themText) + Text(" as the microphone."))
                     .font(.system(size: 14, weight: .semibold))
-                Text("In Zoom, Teams, Meet or any other call app, open the microphone menu and pick BlackHole 2ch. The call then hears only Tembr: the translation while you hold \(TalkKeyName.short(settings.talkKey)), and silence the rest of the time. Tembr tells you in the menu bar when your call app has picked it.")
+                Text("In Zoom, Teams, Meet or any other call app, open the microphone menu and pick BlackHole 2ch once. The call then hears your own voice, and the translation while you hold \(TalkKeyName.short(settings.talkKey)), so you never switch microphones during a call. Keep Tembr open while you talk. Tembr tells you in the menu bar when your call app has picked it.")
                     .font(.system(size: 12.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
